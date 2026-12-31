@@ -1,13 +1,19 @@
 package com.hybridtracker.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,13 +71,23 @@ fun PlanScreen(
                     ui.state.regimens.forEach { item ->
                         val active = item.id == reg.id
                         val shape = RoundedCornerShape(10.dp)
+                        val rowBg by animateColorAsState(
+                            targetValue = if (active) c.ind.copy(alpha = 0.16f) else c.card2,
+                            animationSpec = tween(220, easing = HybridEase),
+                            label = "reg_bg"
+                        )
+                        val rowBdr by animateColorAsState(
+                            targetValue = if (active) c.indL else c.bdr,
+                            animationSpec = tween(220, easing = HybridEase),
+                            label = "reg_bdr"
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(shape)
-                                .background(if (active) c.ind.copy(alpha = 0.16f) else c.card2)
-                                .border(1.dp, if (active) c.indL else c.bdr, shape)
-                                .clickable { vm.switchRegimen(item.id) }
+                                .background(rowBg)
+                                .border(1.dp, rowBdr, shape)
+                                .pressScale(0.98f) { vm.switchRegimen(item.id) }
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -82,7 +98,13 @@ fun PlanScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(item.name, color = c.txt, fontSize = 12.5.sp, fontWeight = FontWeight.Black)
-                                    if (active) StatusPill("ACTIVE", c.grn)
+                                    AnimatedVisibility(
+                                        visible = active,
+                                        enter = scaleIn(initialScale = 0.75f, animationSpec = tween(200, easing = HybridEase)) + fadeIn(tween(200)),
+                                        exit = scaleOut(targetScale = 0.75f, animationSpec = tween(140)) + fadeOut(tween(140))
+                                    ) {
+                                        StatusPill("ACTIVE", c.grn)
+                                    }
                                 }
                                 Text(
                                     "${item.totalWeeks} weeks · ${item.raceName} · VDOT ${String.format(Locale.US, "%.1f", item.baseVdot)}",
@@ -155,18 +177,30 @@ fun PlanScreen(
                         } else {
                             "${d.name}: ${if (d.lift?.mob == true) "Mobility" else "Lift"}"
                         }
-                        Surface(
-                            onClick = { vm.jumpToDay(wk.w, idx) },
-                            shape = RoundedCornerShape(9.dp),
-                            color = if (isDone) c.grn.copy(alpha = 0.16f) else c.card2,
-                            border = BorderStroke(1.dp, if (isDone) c.grn.copy(alpha = 0.5f) else c.bdr2)
+                        val chipShape = RoundedCornerShape(9.dp)
+                        val chipBg by animateColorAsState(
+                            targetValue = if (isDone) c.grn.copy(alpha = 0.16f) else c.card2,
+                            animationSpec = tween(200, easing = HybridEase),
+                            label = "plan_chip_bg"
+                        )
+                        val chipBdr by animateColorAsState(
+                            targetValue = if (isDone) c.grn.copy(alpha = 0.5f) else c.bdr2,
+                            animationSpec = tween(200, easing = HybridEase),
+                            label = "plan_chip_bdr"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(chipShape)
+                                .background(chipBg)
+                                .border(1.dp, chipBdr, chipShape)
+                                .pressScale(0.94f) { vm.jumpToDay(wk.w, idx) }
+                                .padding(horizontal = 9.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = if (isDone) "✓ $txt" else txt,
                                 color = if (isDone) c.grn else c.txt,
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                                fontWeight = FontWeight.ExtraBold
                             )
                         }
                     }

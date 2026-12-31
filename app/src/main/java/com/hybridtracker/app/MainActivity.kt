@@ -216,126 +216,146 @@ private fun HybridTrackerRoot(
     }
 
     val rings = remember(ui.state, ui.plan) { ui.getWeeklyRings() }
-    val navAnimMs = (ui.state.trans.nav * ui.state.trans.mult).toInt().coerceAtLeast(10)
+    val mult = ui.state.trans.mult
+    val navAnimMs = (ui.state.trans.nav * mult).toInt().coerceAtLeast(1)
+    val segAnimMs = (ui.state.trans.seg * mult).toInt().coerceAtLeast(1)
+    val accAnimMs = (ui.state.trans.acc * mult).toInt().coerceAtLeast(1)
+    val modalAnimMs = (ui.state.trans.modal * mult).toInt().coerceAtLeast(1)
+    val scrollState = rememberScrollState()
 
-    Scaffold(
-        containerColor = c.bg,
-        bottomBar = {
-            HybridBottomNavBar(
-                activeTab = ui.state.tab,
-                titles = ui.state.titles,
-                onSelectTab = { vm.selectTab(it) }
-            )
-        }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            Column(
+    // Reset vertical scroll cleanly when switching top-level tabs
+    LaunchedEffect(ui.state.tab) {
+        scrollState.scrollTo(0)
+    }
+
+    CompositionLocalProvider(
+        LocalNavAnimMs provides navAnimMs,
+        LocalSegAnimMs provides segAnimMs,
+        LocalAccAnimMs provides accAnimMs,
+        LocalModalAnimMs provides modalAnimMs,
+        LocalTransMult provides mult
+    ) {
+        Scaffold(
+            containerColor = c.bg,
+            bottomBar = {
+                HybridBottomNavBar(
+                    activeTab = ui.state.tab,
+                    titles = ui.state.titles,
+                    onSelectTab = { vm.selectTab(it) }
+                )
+            }
+        ) { innerPadding ->
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(innerPadding)
             ) {
-                TopAppBarHeader(
-                    ui = ui,
-                    onOpenAccounts = { showAccountModal = true },
-                    onOpenJson = { showJsonModal = true },
-                    onToggleTheme = { vm.toggleTheme() },
-                    onQuickEdit = { quickEditKey = it }
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(scrollState)
+                        .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TopAppBarHeader(
+                        ui = ui,
+                        onOpenAccounts = { showAccountModal = true },
+                        onOpenJson = { showJsonModal = true },
+                        onToggleTheme = { vm.toggleTheme() },
+                        onQuickEdit = { quickEditKey = it }
+                    )
 
-                WeekStripHeaderCard(
-                    ui = ui,
-                    rings = rings,
-                    onPrevWeek = { vm.prevWeek() },
-                    onNextWeek = { vm.nextWeek() },
-                    onSelectWeek = { vm.selectWeek(it) },
-                    onQuickEditCountdown = { quickEditKey = "countdownLbl" }
-                )
+                    WeekStripHeaderCard(
+                        ui = ui,
+                        rings = rings,
+                        onPrevWeek = { vm.prevWeek() },
+                        onNextWeek = { vm.nextWeek() },
+                        onSelectWeek = { vm.selectWeek(it) },
+                        onQuickEditCountdown = { quickEditKey = "countdownLbl" }
+                    )
 
-                AnimatedContent(
-                    targetState = ui.state.tab,
-                    transitionSpec = {
-                        fadeIn(tween(navAnimMs)) togetherWith fadeOut(tween(navAnimMs))
-                    },
-                    label = "tab_content"
-                ) { tab ->
-                    when (tab) {
-                        "plan" -> PlanScreen(
-                            ui = ui,
-                            vm = vm,
-                            onOpenNewRegimen = { showCustomRegimenModal = true },
-                            onQuickEdit = { quickEditKey = it }
-                        )
-                        "coach" -> CoachDataScreen(
-                            ui = ui,
-                            vm = vm,
-                            onOpenAddShoe = { editShoe = true to null },
-                            onOpenEditShoe = { sh -> editShoe = true to sh },
-                            onCopyCoachReport = {
-                                copyToClipboard("Coach Report", vm.buildWeeklyCoachReport(), "Weekly Coach Report copied ✓")
-                            },
-                            onExportJsonFile = {
-                                exportJsonLauncher.launch("hybrid-tracker-backup-${LocalDate.now()}.json")
-                            },
-                            onImportJsonFile = {
-                                importJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                            },
-                            onOpenJsonModal = { showJsonModal = true },
-                            onQuickEdit = { quickEditKey = it }
-                        )
-                        "settings" -> SettingsScreen(
-                            ui = ui,
-                            vm = vm,
-                            onOpenAccountManager = { showAccountModal = true },
-                            onGoogleSignIn = { vm.signInWithGoogle(context) },
-                            onOpenCustomRegimen = { showCustomRegimenModal = true },
-                            onRequestHealthPermissions = {
-                                hcPermLauncher.launch(vm.getHealthConnectPermissions())
-                            },
-                            onQuickEdit = { quickEditKey = it }
-                        )
-                        else -> TodayScreen(
-                            ui = ui,
-                            vm = vm,
-                            onOpenEditRun = { showEditRunModal = true },
-                            onOpenMove = { kind -> moveKind = kind },
-                            onOpenAddExercise = { editExerciseIdx = -1 },
-                            onOpenEditExercise = { idx -> editExerciseIdx = idx },
-                            onOpenPlateCalc = { lbs -> plateCalcLbs = lbs },
-                            onStartLiveGps = { iso, title -> launchLiveGps(iso, title) },
-                            onQuickEdit = { quickEditKey = it }
-                        )
+                    // fadeUp tab transition matching power-cardio-trainer.web.app
+                    AnimatedContent(
+                        targetState = ui.state.tab,
+                        transitionSpec = {
+                            (slideInVertically(tween(navAnimMs, easing = HybridEase)) { 28 } +
+                                fadeIn(tween(navAnimMs, easing = HybridEase))) togetherWith
+                                fadeOut(tween((navAnimMs * 0.55f).toInt().coerceAtLeast(1), easing = HybridEase))
+                        },
+                        label = "tab_content"
+                    ) { tab ->
+                        when (tab) {
+                            "plan" -> PlanScreen(
+                                ui = ui,
+                                vm = vm,
+                                onOpenNewRegimen = { showCustomRegimenModal = true },
+                                onQuickEdit = { quickEditKey = it }
+                            )
+                            "coach" -> CoachDataScreen(
+                                ui = ui,
+                                vm = vm,
+                                onOpenAddShoe = { editShoe = true to null },
+                                onOpenEditShoe = { sh -> editShoe = true to sh },
+                                onCopyCoachReport = {
+                                    copyToClipboard("Coach Report", vm.buildWeeklyCoachReport(), "Weekly Coach Report copied ✓")
+                                },
+                                onExportJsonFile = {
+                                    exportJsonLauncher.launch("hybrid-tracker-backup-${LocalDate.now()}.json")
+                                },
+                                onImportJsonFile = {
+                                    importJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                },
+                                onOpenJsonModal = { showJsonModal = true },
+                                onQuickEdit = { quickEditKey = it }
+                            )
+                            "settings" -> SettingsScreen(
+                                ui = ui,
+                                vm = vm,
+                                onOpenAccountManager = { showAccountModal = true },
+                                onGoogleSignIn = { vm.signInWithGoogle(context) },
+                                onOpenCustomRegimen = { showCustomRegimenModal = true },
+                                onRequestHealthPermissions = {
+                                    hcPermLauncher.launch(vm.getHealthConnectPermissions())
+                                },
+                                onQuickEdit = { quickEditKey = it }
+                            )
+                            else -> TodayScreen(
+                                ui = ui,
+                                vm = vm,
+                                onOpenEditRun = { showEditRunModal = true },
+                                onOpenMove = { kind -> moveKind = kind },
+                                onOpenAddExercise = { editExerciseIdx = -1 },
+                                onOpenEditExercise = { idx -> editExerciseIdx = idx },
+                                onOpenPlateCalc = { lbs -> plateCalcLbs = lbs },
+                                onStartLiveGps = { iso, title -> launchLiveGps(iso, title) },
+                                onQuickEdit = { quickEditKey = it }
+                            )
+                        }
                     }
+
+                    // Bottom breathing space above floating rest timer
+                    Spacer(Modifier.height(if (restTimer.running) 72.dp else 18.dp))
                 }
 
-                // Bottom breathing space above floating rest timer
-                Spacer(Modifier.height(if (restTimer.running) 72.dp else 18.dp))
+                // Floating Rest Timer Bar
+                FloatingRestTimerBar(
+                    timer = restTimer,
+                    onAdjust = { vm.adjustRestTimer(it) },
+                    onSkip = { vm.skipRestTimer() },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 10.dp)
+                )
+
+                // Top Toast Pill
+                ToastOverlay(
+                    message = ui.toastMessage,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 12.dp)
+                )
             }
-
-            // Floating Rest Timer Bar
-            FloatingRestTimerBar(
-                timer = restTimer,
-                onAdjust = { vm.adjustRestTimer(it) },
-                onSkip = { vm.skipRestTimer() },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 10.dp)
-            )
-
-            // Top Toast Pill
-            ToastOverlay(
-                message = ui.toastMessage,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 12.dp)
-            )
         }
-    }
 
     // ==================== MODALS ====================
 
@@ -467,5 +487,6 @@ private fun HybridTrackerRoot(
             },
             onDismiss = { quickEditKey = null }
         )
+    }
     }
 }

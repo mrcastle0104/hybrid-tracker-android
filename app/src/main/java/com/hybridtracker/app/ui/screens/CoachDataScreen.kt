@@ -1,13 +1,18 @@
 package com.hybridtracker.app.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -16,6 +21,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -35,6 +41,7 @@ import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 private data class WeekMileageBar(
     val w: Int,
@@ -56,6 +63,7 @@ fun CoachDataScreen(
     onQuickEdit: (String) -> Unit
 ) {
     val c = LocalHybridColors.current
+    val mult = LocalTransMult.current
     val vdot = ui.effectiveVdot
     val pz = remember(vdot, ui.state.tt.cap) { VdotEngine.pacesFromVDOT(vdot, ui.state.tt.cap) }
 
@@ -93,6 +101,14 @@ fun CoachDataScreen(
     val maxWkMi = max(wkBars.maxOfOrNull { max(it.plannedMi, it.doneMi) } ?: 21.0, 21.0)
     val pctMi = if (totMi > 0.0) min(100, ((doneMi / totMi) * 100.0).roundToInt()) else 0
 
+    val miBarProgress = remember { Animatable(0f) }
+    LaunchedEffect(pctMi) {
+        miBarProgress.animateTo(
+            targetValue = pctMi / 100f,
+            animationSpec = tween((520f * mult).toInt().coerceAtLeast(1), easing = HybridEase)
+        )
+    }
+
     val bwSummary = remember(ui.state.weights, ui.activeRegimen.targetWeightLossPerWeek) {
         BodyweightTrendEngine.analyze(ui.state.weights, ui.activeRegimen.targetWeightLossPerWeek)
     }
@@ -124,7 +140,7 @@ fun CoachDataScreen(
                 StatTile("5K Est", VdotEngine.fmtHMS(3.1069 * pz.i), VdotEngine.fmtPace(pz.i), Modifier.weight(1f))
             }
 
-            // Plan Mileage Progress Bar
+            // Animated Plan Mileage Progress Bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -148,7 +164,7 @@ fun CoachDataScreen(
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(pctMi / 100f)
+                        .fillMaxWidth(miBarProgress.value)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(999.dp))
                         .background(Brush.horizontalGradient(listOf(c.ind, c.grn)))
@@ -162,7 +178,7 @@ fun CoachDataScreen(
                 StatTile("Active Week", "W${ui.state.wk}/${ui.plan.size}", "", Modifier.weight(1f))
             }
 
-            // Tappable Mileage Load Bar Chart
+            // Tappable Animated Mileage Load Bar Chart (wave rise with HybridEase)
             Text(
                 "${ui.plan.size}-WEEK MILEAGE LOAD (TAP BAR TO JUMP)",
                 color = c.sub,
@@ -177,8 +193,18 @@ fun CoachDataScreen(
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
-                wkBars.forEach { bar ->
-                    val frac = ((bar.plannedMi / maxWkMi).toFloat()).coerceIn(0.12f, 1f)
+                wkBars.forEachIndexed { idx, bar ->
+                    val targetFrac = ((bar.plannedMi / maxWkMi).toFloat()).coerceIn(0.12f, 1f)
+                    val animFrac = remember(bar.w) { Animatable(0.06f) }
+                    LaunchedEffect(bar.w, targetFrac) {
+                        if (mult > 0.05f) {
+                            delay((idx * 22L * mult).toLong())
+                        }
+                        animFrac.animateTo(
+                            targetValue = targetFrac,
+                            animationSpec = tween((380f * mult).toInt().coerceAtLeast(1), easing = HybridEase)
+                        )
+                    }
                     val col = when {
                         bar.tag == "RACE" -> c.red
                         bar.tag == "PEAK" -> c.pur
@@ -191,7 +217,7 @@ fun CoachDataScreen(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clickable { vm.jumpToDay(bar.w, 0) },
+                            .pressScale(0.90f) { vm.jumpToDay(bar.w, 0) },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Bottom
                     ) {
@@ -204,7 +230,7 @@ fun CoachDataScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .fillMaxHeight(frac)
+                                    .fillMaxHeight(animFrac.value)
                                     .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 2.dp, bottomEnd = 2.dp))
                                     .background(col.copy(alpha = alpha))
                             )
@@ -239,6 +265,16 @@ fun CoachDataScreen(
             ui.state.shoes.forEach { sh ->
                 val pct = min(100, ((sh.mi / sh.max.coerceAtLeast(1.0)) * 100.0).roundToInt())
                 val warn = pct >= 85
+                val animShoePct by animateFloatAsState(
+                    targetValue = pct / 100f,
+                    animationSpec = tween((480f * mult).toInt().coerceAtLeast(1), easing = HybridEase),
+                    label = "shoe_pct"
+                )
+                val shoeBarCol by animateColorAsState(
+                    targetValue = if (warn) c.red else c.indL,
+                    animationSpec = tween(240, easing = HybridEase),
+                    label = "shoe_col"
+                )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -284,10 +320,10 @@ fun CoachDataScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(pct / 100f)
+                                .fillMaxWidth(animShoePct)
                                 .fillMaxHeight()
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(if (warn) c.red else c.indL)
+                                .background(shoeBarCol)
                         )
                     }
                 }
@@ -337,13 +373,22 @@ fun CoachDataScreen(
                     )
                 }
 
-                // Trend Canvas: Daily dots + 7-Day Rolling Avg polyline
+                // Animated Trend Canvas: Daily dots + left-to-right drawing 7-Day Rolling Avg polyline
                 if (bwSummary.points.size >= 2) {
                     val pts = bwSummary.points
                     val minW = min(pts.minOf { it.weightLbs }, pts.minOf { it.rolling7dAvg }) - 0.8
                     val maxW = max(pts.maxOf { it.weightLbs }, pts.maxOf { it.rolling7dAvg }) + 0.8
                     val rangeW = (maxW - minW).coerceAtLeast(1.0)
                     val maxDay = pts.last().dayOffset.coerceAtLeast(1L).toFloat()
+
+                    val drawProg = remember(pts) { Animatable(0f) }
+                    LaunchedEffect(pts) {
+                        drawProg.snapTo(0f)
+                        drawProg.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween((760f * mult).toInt().coerceAtLeast(1), easing = HybridEase)
+                        )
+                    }
 
                     Canvas(
                         modifier = Modifier
@@ -364,22 +409,33 @@ fun CoachDataScreen(
                             drawLine(c.bdr, Offset(padX, gy), Offset(size.width - padX, gy), strokeWidth = 1.dp.toPx())
                         }
 
-                        // Daily dots
+                        // Daily dots revealed in sync with the polyline sweep
                         pts.forEach { pt ->
-                            val x = padX + (pt.dayOffset / maxDay) * w
-                            val y = padY + (1f - ((pt.weightLbs - minW) / rangeW).toFloat()) * h
-                            drawCircle(c.sub.copy(alpha = 0.65f), radius = 3.2.dp.toPx(), center = Offset(x, y))
+                            val frac = pt.dayOffset / maxDay
+                            if (frac <= drawProg.value + 0.05f) {
+                                val dotAlpha = ((drawProg.value + 0.05f - frac) / 0.15f).coerceIn(0f, 1f) * 0.65f
+                                val x = padX + frac * w
+                                val y = padY + (1f - ((pt.weightLbs - minW) / rangeW).toFloat()) * h
+                                drawCircle(c.sub.copy(alpha = dotAlpha), radius = 3.2.dp.toPx(), center = Offset(x, y))
+                            }
                         }
 
-                        // 7-day rolling avg polyline
-                        val path = Path()
+                        // 7-day rolling avg polyline animated with PathMeasure
+                        val fullPath = Path()
                         pts.forEachIndexed { idx, pt ->
                             val x = padX + (pt.dayOffset / maxDay) * w
                             val y = padY + (1f - ((pt.rolling7dAvg - minW) / rangeW).toFloat()) * h
-                            if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                            if (idx == 0) fullPath.moveTo(x, y) else fullPath.lineTo(x, y)
+                        }
+                        val measure = PathMeasure()
+                        measure.setPath(fullPath, false)
+                        val drawPath = Path()
+                        val segLen = measure.length * drawProg.value
+                        if (segLen > 0f) {
+                            measure.getSegment(0f, segLen, drawPath, true)
                         }
                         drawPath(
-                            path = path,
+                            path = drawPath,
                             color = c.indL,
                             style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                         )
@@ -437,11 +493,14 @@ fun CoachDataScreen(
 
             VdotTimeTrialBox(ui = ui, vm = vm)
 
-            OutlinedButton(
-                onClick = onCopyCoachReport,
-                shape = RoundedCornerShape(10.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, c.bdr2),
-                modifier = Modifier.fillMaxWidth().height(38.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(1.dp, c.bdr2, RoundedCornerShape(10.dp))
+                    .pressScale(0.97f, onClick = onCopyCoachReport),
+                contentAlignment = Alignment.Center
             ) {
                 Text("Copy Weekly Coach Report", color = c.txt, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
             }

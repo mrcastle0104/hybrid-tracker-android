@@ -1,5 +1,12 @@
 package com.hybridtracker.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,7 +44,7 @@ fun SettingsScreen(
 ) {
     val c = LocalHybridColors.current
     val t = ui.state.trans
-    val accMs = (t.acc * t.mult).toInt().coerceAtLeast(10)
+    val accMs = (t.acc * t.mult).toInt().coerceAtLeast(1)
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // Header Card
@@ -124,7 +131,11 @@ fun SettingsScreen(
                     fontWeight = FontWeight.Black
                 )
             }
-            if (ui.googleAuthError.isNotBlank()) {
+            AnimatedVisibility(
+                visible = ui.googleAuthError.isNotBlank(),
+                enter = expandVertically(tween(accMs, easing = HybridEase)) + fadeIn(tween(accMs, easing = HybridEase)),
+                exit = shrinkVertically(tween(accMs, easing = HybridEase)) + fadeOut(tween((accMs * 0.7f).toInt().coerceAtLeast(1)))
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -137,19 +148,25 @@ fun SettingsScreen(
                 }
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onOpenAccountManager,
-                    colors = ButtonDefaults.buttonColors(containerColor = c.ind),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(1f).height(38.dp)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(c.ind)
+                        .pressScale(0.97f, onClick = onOpenAccountManager),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text("Manage Profiles", fontSize = 12.sp, fontWeight = FontWeight.Black)
+                    Text("Manage Profiles", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
                 }
-                OutlinedButton(
-                    onClick = onOpenCustomRegimen,
-                    shape = RoundedCornerShape(10.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, c.bdr2),
-                    modifier = Modifier.weight(1f).height(38.dp)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.dp, c.bdr2, RoundedCornerShape(10.dp))
+                        .pressScale(0.97f, onClick = onOpenCustomRegimen),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text("+ Custom Plan", color = c.txt, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
                 }
@@ -283,15 +300,30 @@ fun SettingsScreen(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("Off" to 0f, "Snappy" to 0.65f, "Balanced" to 0.85f, "Smooth" to 1.0f, "Cinematic" to 1.45f).forEach { (name, mult) ->
                         val on = abs(t.mult - mult) < 0.05f
+                        val pillBg by animateColorAsState(
+                            targetValue = if (on) c.ind.copy(alpha = 0.24f) else c.card,
+                            animationSpec = tween(180, easing = HybridEase),
+                            label = "preset_bg"
+                        )
+                        val pillBdr by animateColorAsState(
+                            targetValue = if (on) c.indL else c.bdr2,
+                            animationSpec = tween(180, easing = HybridEase),
+                            label = "preset_bdr"
+                        )
+                        val pillTxt by animateColorAsState(
+                            targetValue = if (on) c.txt else c.sub,
+                            animationSpec = tween(180, easing = HybridEase),
+                            label = "preset_txt"
+                        )
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(if (on) c.ind.copy(alpha = 0.24f) else c.card)
-                                .border(1.dp, if (on) c.indL else c.bdr2, RoundedCornerShape(999.dp))
-                                .clickable { vm.updateTransitions { it.copy(mult = mult) } }
+                                .background(pillBg)
+                                .border(1.dp, pillBdr, RoundedCornerShape(999.dp))
+                                .pressScale(0.94f) { vm.updateTransitions { it.copy(mult = mult) } }
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
-                            Text(name, color = if (on) c.txt else c.sub, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(name, color = pillTxt, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
                         }
                     }
                 }
@@ -315,30 +347,15 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text("LIVE TRANSITION PREVIEW", color = c.sub, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(c.card2)
-                            .border(1.dp, c.bdr, RoundedCornerShape(10.dp))
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        listOf(false to "Option A", true to "Option B").forEach { (isB, label) ->
-                            val act = previewB == isB
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(32.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (act) c.ind else Color.Transparent)
-                                    .clickable { previewB = isB },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(label, color = if (act) Color.White else c.sub, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                            }
-                        }
-                    }
+                    SlidingSegmentedToggle(
+                        leftLabel = "Option A",
+                        rightLabel = "Option B",
+                        isRightSelected = previewB,
+                        onSelect = { previewB = it },
+                        animDurationMs = (t.seg * t.mult).toInt().coerceAtLeast(1),
+                        modifier = Modifier.fillMaxWidth(),
+                        height = 32.dp
+                    )
                 }
             }
         }
@@ -355,12 +372,13 @@ fun SettingsScreen(
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.clickable { vm.setQuickEditMode(!ui.state.qeMode) }
+                modifier = Modifier.pressScale(0.98f) { vm.setQuickEditMode(!ui.state.qeMode) }
             ) {
-                Checkbox(
+                AnimatedCheckBadge(
                     checked = ui.state.qeMode,
-                    onCheckedChange = { vm.setQuickEditMode(it) },
-                    modifier = Modifier.size(20.dp)
+                    size = 22.dp,
+                    cornerRadius = 6.dp,
+                    uncheckedBg = c.card2
                 )
                 Spacer(Modifier.width(8.dp))
                 Text("Quick-Edit Headers Mode (✎)", color = c.txt, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold)

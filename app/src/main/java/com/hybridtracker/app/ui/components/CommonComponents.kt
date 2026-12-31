@@ -2,25 +2,37 @@ package com.hybridtracker.app.ui.components
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -32,6 +44,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +64,241 @@ import com.hybridtracker.app.viewmodel.WeeklyRings
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.min
+
+/** Exact cubic-bezier(0.22, 1, 0.36, 1) ease-out curve from power-cardio-trainer.web.app */
+val HybridEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
+val LocalNavAnimMs = compositionLocalOf { 280 }
+val LocalSegAnimMs = compositionLocalOf { 260 }
+val LocalAccAnimMs = compositionLocalOf { 280 }
+val LocalModalAnimMs = compositionLocalOf { 260 }
+val LocalTransMult = compositionLocalOf { 1.0f }
+
+fun Modifier.pressScale(
+    pressedScale: Float = 0.96f,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+): Modifier = composed {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) pressedScale else 1f,
+        animationSpec = tween(durationMillis = 120, easing = HybridEase),
+        label = "press_scale"
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            enabled = enabled,
+            onClick = onClick
+        )
+}
+
+@Composable
+fun AnimatedCheckBadge(
+    checked: Boolean,
+    size: Dp = 30.dp,
+    cornerRadius: Dp = 8.dp,
+    uncheckedBg: Color = LocalHybridColors.current.card,
+    onClick: (() -> Unit)? = null
+) {
+    val c = LocalHybridColors.current
+    val bgCol by animateColorAsState(
+        targetValue = if (checked) c.grn else uncheckedBg,
+        animationSpec = tween(200, easing = HybridEase),
+        label = "chk_bg"
+    )
+    val bdrCol by animateColorAsState(
+        targetValue = if (checked) c.grn else c.bdr2,
+        animationSpec = tween(200, easing = HybridEase),
+        label = "chk_bdr"
+    )
+    val popScale by animateFloatAsState(
+        targetValue = if (checked) 1f else 0.95f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "chk_pop"
+    )
+    val shape = RoundedCornerShape(cornerRadius)
+    Box(
+        modifier = Modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = popScale
+                scaleY = popScale
+            }
+            .clip(shape)
+            .background(bgCol)
+            .border(1.5.dp, bdrCol, shape)
+            .then(if (onClick != null) Modifier.pressScale(0.90f, onClick = onClick) else Modifier),
+        contentAlignment = Alignment.Center
+    ) {
+        AnimatedVisibility(
+            visible = checked,
+            enter = scaleIn(
+                initialScale = 0.4f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            ) + fadeIn(tween(140, easing = HybridEase)),
+            exit = scaleOut(targetScale = 0.5f, animationSpec = tween(120)) + fadeOut(tween(120))
+        ) {
+            Text(
+                text = "✓",
+                color = Color.White,
+                fontSize = if (size >= 28.dp) 14.sp else 13.sp,
+                fontWeight = FontWeight.Black
+            )
+        }
+    }
+}
+
+@Composable
+fun LivePulsingDot(
+    color: Color,
+    active: Boolean,
+    size: Dp = 7.dp
+) {
+    if (!active) {
+        Box(Modifier.size(size).clip(CircleShape).background(color.copy(alpha = 0.5f)))
+        return
+    }
+    val inf = rememberInfiniteTransition(label = "live_pulse")
+    val alpha by inf.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.25f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(750, easing = HybridEase),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse_alpha"
+    )
+    val scale by inf.animateFloat(
+        initialValue = 1.15f,
+        targetValue = 0.85f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(750, easing = HybridEase),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse_scale"
+    )
+    Box(
+        modifier = Modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                this.alpha = alpha
+            }
+            .clip(CircleShape)
+            .background(color)
+    )
+}
+
+@Composable
+fun SlidingSegmentedToggle(
+    leftLabel: String,
+    rightLabel: String,
+    isRightSelected: Boolean,
+    onSelect: (Boolean) -> Unit,
+    animDurationMs: Int = 260,
+    modifier: Modifier = Modifier,
+    pillStyle: Boolean = false,
+    height: Dp = 34.dp
+) {
+    val c = LocalHybridColors.current
+    val outerShape = if (pillStyle) RoundedCornerShape(999.dp) else RoundedCornerShape(12.dp)
+    val innerShape = if (pillStyle) RoundedCornerShape(999.dp) else RoundedCornerShape(9.dp)
+    val pad = if (pillStyle) 3.dp else 4.dp
+    val dur = animDurationMs.coerceAtLeast(1)
+
+    BoxWithConstraints(
+        modifier = modifier
+            .clip(outerShape)
+            .background(if (pillStyle) c.card2 else c.card)
+            .border(1.dp, c.bdr, outerShape)
+            .padding(pad)
+    ) {
+        val halfWidth = (maxWidth - 4.dp) / 2f
+        val indicatorOffset by animateDpAsState(
+            targetValue = if (isRightSelected) halfWidth + 4.dp else 0.dp,
+            animationSpec = tween(durationMillis = dur, easing = HybridEase),
+            label = "seg_ind"
+        )
+        val leftTxtColor by animateColorAsState(
+            targetValue = if (!isRightSelected) Color.White else c.sub,
+            animationSpec = tween(durationMillis = dur, easing = HybridEase),
+            label = "seg_left_txt"
+        )
+        val rightTxtColor by animateColorAsState(
+            targetValue = if (isRightSelected) Color.White else c.sub,
+            animationSpec = tween(durationMillis = dur, easing = HybridEase),
+            label = "seg_right_txt"
+        )
+
+        // Gliding indigo indicator pill
+        Box(
+            modifier = Modifier
+                .offset(x = indicatorOffset)
+                .width(halfWidth)
+                .height(height)
+                .clip(innerShape)
+                .background(c.ind)
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth().height(height),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(innerShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { onSelect(false) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = leftLabel,
+                    color = leftTxtColor,
+                    fontSize = if (pillStyle) 10.5.sp else 12.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(innerShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { onSelect(true) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = rightLabel,
+                    color = rightTxtColor,
+                    fontSize = if (pillStyle) 10.5.sp else 12.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
 
 @Composable
 fun HybridCard(
@@ -103,13 +351,23 @@ fun StatusPill(
     modifier: Modifier = Modifier,
     borderColor: Color? = null
 ) {
+    val animColor by animateColorAsState(
+        targetValue = color,
+        animationSpec = tween(220, easing = HybridEase),
+        label = "pill_col"
+    )
+    val animBorder by animateColorAsState(
+        targetValue = borderColor ?: Color.Transparent,
+        animationSpec = tween(220, easing = HybridEase),
+        label = "pill_bdr"
+    )
     val shape = RoundedCornerShape(999.dp)
     Box(
         modifier = modifier
             .clip(shape)
-            .background(color.copy(alpha = 0.16f))
+            .background(animColor.copy(alpha = 0.16f))
             .then(
-                if (borderColor != null) Modifier.border(1.dp, borderColor, shape)
+                if (borderColor != null) Modifier.border(1.dp, animBorder, shape)
                 else Modifier
             )
             .padding(horizontal = 8.dp, vertical = 3.dp),
@@ -117,7 +375,7 @@ fun StatusPill(
     ) {
         Text(
             text = text,
-            color = color,
+            color = animColor,
             fontSize = 10.sp,
             fontWeight = FontWeight.Black,
             letterSpacing = 0.4.sp,
@@ -132,17 +390,22 @@ fun QuickEditPen(
     visible: Boolean,
     onClick: () -> Unit
 ) {
-    if (!visible) return
     val c = LocalHybridColors.current
-    Box(
-        modifier = Modifier
-            .padding(start = 5.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(c.ind.copy(alpha = 0.2f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 5.dp, vertical = 2.dp)
+    AnimatedVisibility(
+        visible = visible,
+        enter = scaleIn(initialScale = 0.7f, animationSpec = tween(180, easing = HybridEase)) + fadeIn(tween(180)),
+        exit = scaleOut(targetScale = 0.7f, animationSpec = tween(140)) + fadeOut(tween(140))
     ) {
-        Text("✎", color = c.indL, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Box(
+            modifier = Modifier
+                .padding(start = 5.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(c.ind.copy(alpha = 0.2f))
+                .pressScale(0.90f, onClick = onClick)
+                .padding(horizontal = 5.dp, vertical = 2.dp)
+        ) {
+            Text("✎", color = c.indL, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
@@ -209,6 +472,16 @@ fun CompactDropdown(
 ) {
     val c = LocalHybridColors.current
     var expanded by remember { mutableStateOf(false) }
+    val chevRot by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(210, easing = HybridEase),
+        label = "dd_chev"
+    )
+    val bdrCol by animateColorAsState(
+        targetValue = if (expanded) c.indL else c.bdr2,
+        animationSpec = tween(180, easing = HybridEase),
+        label = "dd_bdr"
+    )
     val shape = RoundedCornerShape(8.dp)
     Box(modifier = modifier) {
         Row(
@@ -217,8 +490,8 @@ fun CompactDropdown(
                 .height(height)
                 .clip(shape)
                 .background(c.card2)
-                .border(1.dp, c.bdr2, shape)
-                .clickable { expanded = true }
+                .border(1.dp, bdrCol, shape)
+                .pressScale(0.98f) { expanded = true }
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -232,7 +505,12 @@ fun CompactDropdown(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Text("▾", color = c.sub, fontSize = 11.sp)
+            Text(
+                text = "▾",
+                color = c.sub,
+                fontSize = 11.sp,
+                modifier = Modifier.graphicsLayer { rotationZ = chevRot }
+            )
         }
         DropdownMenu(
             expanded = expanded,
@@ -269,13 +547,18 @@ data class MenuAction(
 fun KebabMenuButton(actions: List<MenuAction>) {
     val c = LocalHybridColors.current
     var open by remember { mutableStateOf(false) }
+    val bgCol by animateColorAsState(
+        targetValue = if (open) c.card2 else Color.Transparent,
+        animationSpec = tween(180, easing = HybridEase),
+        label = "kebab_bg"
+    )
     Box {
         Box(
             modifier = Modifier
                 .size(32.dp)
                 .clip(RoundedCornerShape(9.dp))
-                .background(if (open) c.card2 else Color.Transparent)
-                .clickable { open = true },
+                .background(bgCol)
+                .pressScale(0.90f) { open = true },
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -320,6 +603,12 @@ fun SmoothAccordion(
 ) {
     val c = LocalHybridColors.current
     var expanded by remember { mutableStateOf(initiallyExpanded) }
+    val dur = animDurationMs.coerceAtLeast(1)
+    val chevRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(durationMillis = dur, easing = HybridEase),
+        label = "acc_chev"
+    )
     val shape = RoundedCornerShape(12.dp)
     Column(
         modifier = Modifier
@@ -346,16 +635,17 @@ fun SmoothAccordion(
                 Spacer(Modifier.width(4.dp))
             }
             Text(
-                text = if (expanded) "▴" else "▾",
+                text = "▾",
                 color = c.sub,
                 fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.graphicsLayer { rotationZ = chevRotation }
             )
         }
         AnimatedVisibility(
             visible = expanded,
-            enter = expandVertically(tween(animDurationMs.coerceAtLeast(10))) + fadeIn(tween(animDurationMs.coerceAtLeast(10))),
-            exit = shrinkVertically(tween(animDurationMs.coerceAtLeast(10))) + fadeOut(tween(animDurationMs.coerceAtLeast(10)))
+            enter = expandVertically(tween(dur, easing = HybridEase)) + fadeIn(tween(dur, easing = HybridEase)),
+            exit = shrinkVertically(tween(dur, easing = HybridEase)) + fadeOut(tween((dur * 0.75f).toInt().coerceAtLeast(1), easing = HybridEase))
         ) {
             Column(
                 modifier = Modifier
@@ -382,9 +672,10 @@ fun AnimatedProgressRing(
     label: String
 ) {
     val c = LocalHybridColors.current
+    val mult = LocalTransMult.current
     val animProgress by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = tween(320),
+        animationSpec = tween((440f * mult).toInt().coerceAtLeast(1), easing = HybridEase),
         label = "ring"
     )
     Column(
@@ -651,7 +942,7 @@ fun TopAppBarHeader(
                     .clip(CircleShape)
                     .background(userCol)
                     .border(1.5.dp, Color.White.copy(alpha = 0.3f), CircleShape)
-                    .clickable(onClick = onOpenAccounts),
+                    .pressScale(0.90f, onClick = onOpenAccounts),
                 contentAlignment = Alignment.Center
             ) {
                 Text(initials, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Black)
@@ -663,7 +954,7 @@ fun TopAppBarHeader(
                     .clip(RoundedCornerShape(10.dp))
                     .background(c.card)
                     .border(1.dp, c.bdr, RoundedCornerShape(10.dp))
-                    .clickable(onClick = onOpenJson),
+                    .pressScale(0.90f, onClick = onOpenJson),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -673,22 +964,32 @@ fun TopAppBarHeader(
                     modifier = Modifier.size(16.dp)
                 )
             }
-            // Theme Toggle button
+            // Theme Toggle button with smooth icon flip
             Box(
                 modifier = Modifier
                     .size(32.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(c.card)
                     .border(1.dp, c.bdr, RoundedCornerShape(10.dp))
-                    .clickable(onClick = onToggleTheme),
+                    .pressScale(0.90f, onClick = onToggleTheme),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = if (c.isDark) "☾" else "☀",
-                    color = c.sub,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                AnimatedContent(
+                    targetState = c.isDark,
+                    transitionSpec = {
+                        (scaleIn(initialScale = 0.6f, animationSpec = tween(200, easing = HybridEase)) +
+                            fadeIn(tween(200, easing = HybridEase))) togetherWith
+                            (scaleOut(targetScale = 0.6f, animationSpec = tween(140)) + fadeOut(tween(140)))
+                    },
+                    label = "theme_icon"
+                ) { dark ->
+                    Text(
+                        text = if (dark) "☾" else "☀",
+                        color = c.sub,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
     }
@@ -753,7 +1054,7 @@ fun WeekStripHeaderCard(
                         .clip(RoundedCornerShape(9.dp))
                         .background(c.card2)
                         .border(1.dp, c.bdr, RoundedCornerShape(9.dp))
-                        .clickable(enabled = ui.state.wk > 1, onClick = onPrevWeek),
+                        .pressScale(0.90f, enabled = ui.state.wk > 1, onClick = onPrevWeek),
                     contentAlignment = Alignment.Center
                 ) {
                     Text("‹", color = if (ui.state.wk > 1) c.sub else c.mut.copy(alpha = 0.4f), fontSize = 18.sp, fontWeight = FontWeight.Black)
@@ -773,7 +1074,7 @@ fun WeekStripHeaderCard(
                         .clip(RoundedCornerShape(9.dp))
                         .background(c.card2)
                         .border(1.dp, c.bdr, RoundedCornerShape(9.dp))
-                        .clickable(enabled = ui.state.wk < ui.plan.size, onClick = onNextWeek),
+                        .pressScale(0.90f, enabled = ui.state.wk < ui.plan.size, onClick = onNextWeek),
                     contentAlignment = Alignment.Center
                 ) {
                     Text("›", color = if (ui.state.wk < ui.plan.size) c.sub else c.mut.copy(alpha = 0.4f), fontSize = 18.sp, fontWeight = FontWeight.Black)
@@ -809,10 +1110,14 @@ fun FloatingRestTimerBar(
     modifier: Modifier = Modifier
 ) {
     val c = LocalHybridColors.current
+    val dur = LocalModalAnimMs.current.coerceAtLeast(1)
     AnimatedVisibility(
         visible = timer.running,
-        enter = slideInVertically { it } + fadeIn(),
-        exit = slideOutVertically { it } + fadeOut(),
+        enter = slideInVertically(tween(dur, easing = HybridEase)) { it } +
+            scaleIn(initialScale = 0.96f, animationSpec = tween(dur, easing = HybridEase)) +
+            fadeIn(tween(dur, easing = HybridEase)),
+        exit = slideOutVertically(tween((dur * 0.8f).toInt().coerceAtLeast(1), easing = HybridEase)) { it } +
+            fadeOut(tween((dur * 0.7f).toInt().coerceAtLeast(1))),
         modifier = modifier
     ) {
         val m = timer.remainingSec / 60
@@ -834,6 +1139,7 @@ fun FloatingRestTimerBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                LivePulsingDot(color = c.indL, active = timer.running, size = 7.dp)
                 Text("REST", color = c.sub, fontSize = 11.sp, fontWeight = FontWeight.Black)
                 Text(
                     text = formatted,
@@ -867,7 +1173,7 @@ fun SmallActionChip(
             .clip(shape)
             .background(bg)
             .border(1.dp, border, shape)
-            .clickable(onClick = onClick)
+            .pressScale(0.94f, onClick = onClick)
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -882,49 +1188,90 @@ fun HybridBottomNavBar(
     onSelectTab: (String) -> Unit
 ) {
     val c = LocalHybridColors.current
+    val segMs = LocalSegAnimMs.current.coerceAtLeast(1)
     val items: List<Triple<String, String, ImageVector>> = listOf(
         Triple("today", titles.navToday, Icons.Rounded.Bolt),
         Triple("plan", titles.navPlan, Icons.Rounded.CalendarMonth),
-        Triple("coach", titles.navCoach, Icons.Rounded.ShowChart),
+        Triple("coach", titles.navCoach, Icons.AutoMirrored.Rounded.ShowChart),
         Triple("settings", titles.navSettings, Icons.Rounded.Settings)
     )
+    val activeIdx = items.indexOfFirst { it.first == activeTab }.coerceAtLeast(0)
     Surface(
         color = if (c.isDark) Color(0xEB0B0F19) else Color(0xF0FFFFFF),
         border = BorderStroke(1.dp, c.bdr)
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                .padding(horizontal = 8.dp, vertical = 6.dp)
         ) {
-            items.forEach { (id, label, icon) ->
-                val selected = activeTab == id
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (selected) c.ind.copy(alpha = 0.16f) else Color.Transparent)
-                        .clickable { onSelectTab(id) }
-                        .padding(vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = label,
-                        tint = if (selected) c.indL else c.sub,
-                        modifier = Modifier.size(19.dp)
+            val gap = 4.dp
+            val slotW = (maxWidth - gap * (items.size - 1)) / items.size
+            val pillOffset by animateDpAsState(
+                targetValue = (slotW + gap) * activeIdx,
+                animationSpec = tween(durationMillis = segMs, easing = HybridEase),
+                label = "nav_pill_offset"
+            )
+
+            // Gliding active tab highlight pill matching the segmented toggle feel
+            Box(
+                modifier = Modifier
+                    .offset(x = pillOffset)
+                    .width(slotW)
+                    .height(46.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(c.ind.copy(alpha = 0.16f))
+                    .border(1.dp, c.indL.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(gap)
+            ) {
+                items.forEach { (id, label, icon) ->
+                    val selected = activeTab == id
+                    val tintCol by animateColorAsState(
+                        targetValue = if (selected) c.indL else c.sub,
+                        animationSpec = tween(durationMillis = segMs, easing = HybridEase),
+                        label = "nav_tint"
                     )
-                    Text(
-                        text = label,
-                        color = if (selected) c.indL else c.sub,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.08f else 1f,
+                        animationSpec = tween(durationMillis = segMs, easing = HybridEase),
+                        label = "nav_icon_scale"
                     )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .pressScale(0.94f) { onSelectTab(id) }
+                            .padding(vertical = 5.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = tintCol,
+                            modifier = Modifier
+                                .size(19.dp)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                }
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = label,
+                            color = tintCol,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -934,10 +1281,14 @@ fun HybridBottomNavBar(
 @Composable
 fun ToastOverlay(message: String?, modifier: Modifier = Modifier) {
     val c = LocalHybridColors.current
+    val dur = LocalModalAnimMs.current.coerceAtLeast(1)
     AnimatedVisibility(
         visible = message != null,
-        enter = slideInVertically { -it } + fadeIn(),
-        exit = slideOutVertically { -it } + fadeOut(),
+        enter = slideInVertically(tween(dur, easing = HybridEase)) { -it } +
+            scaleIn(initialScale = 0.92f, animationSpec = tween(dur, easing = HybridEase)) +
+            fadeIn(tween(dur, easing = HybridEase)),
+        exit = slideOutVertically(tween((dur * 0.75f).toInt().coerceAtLeast(1), easing = HybridEase)) { -it } +
+            fadeOut(tween((dur * 0.75f).toInt().coerceAtLeast(1))),
         modifier = modifier
     ) {
         Box(

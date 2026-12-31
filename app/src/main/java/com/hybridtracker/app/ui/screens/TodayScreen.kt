@@ -1,6 +1,21 @@
 package com.hybridtracker.app.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -34,6 +50,7 @@ import com.hybridtracker.app.viewmodel.AppUiState
 import com.hybridtracker.app.viewmodel.HybridTrackerViewModel
 import java.util.Locale
 import kotlin.math.max
+import kotlinx.coroutines.delay
 
 @Composable
 fun TodayScreen(
@@ -49,40 +66,35 @@ fun TodayScreen(
 ) {
     val c = LocalHybridColors.current
     val curDay = ui.getCurDay()
-    val log = ui.getDayLog(curDay.iso)
     val visibleDays = ui.getVisibleDays(ui.state.wk)
-    val accMs = (ui.state.trans.acc * ui.state.trans.mult).toInt().coerceAtLeast(10)
+    val navMs = (ui.state.trans.nav * ui.state.trans.mult).toInt().coerceAtLeast(1)
+    val segMs = (ui.state.trans.seg * ui.state.trans.mult).toInt().coerceAtLeast(1)
+    val accMs = (ui.state.trans.acc * ui.state.trans.mult).toInt().coerceAtLeast(1)
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Race Banner
+        // 2-Line Race Countdown Banner (matching web app video layout)
         val raceDateNice = DefaultPlanBuilder.fmtShortDate(ui.activeRegimen.raceDateIso).uppercase(Locale.US)
         val raceYear = ui.activeRegimen.raceDateIso.take(4)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(c.ind.copy(alpha = 0.12f))
-                .border(1.dp, c.ind.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "${ui.activeRegimen.raceName} · $raceDateNice, $raceYear · ${ui.daysToRace} Days Out",
-                color = c.indL,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 0.4.sp
-            )
-            Icon(
-                imageVector = Icons.Rounded.Flag,
-                contentDescription = null,
-                tint = c.amb,
-                modifier = Modifier.size(15.dp)
-            )
+        HybridCard(contentPadding = 12.dp) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "${ui.activeRegimen.raceName} · $raceDateNice, $raceYear",
+                    color = c.sub,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.5.sp
+                )
+                Text(
+                    text = "${ui.daysToRace} Days Out",
+                    color = c.txt,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Black,
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+            }
         }
 
-        // Day Selector Pills
+        // Day Selector Pills with tactile pressScale & smooth highlight
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -91,13 +103,23 @@ fun TodayScreen(
                 val selected = idx == ui.state.di.coerceIn(0, (visibleDays.size - 1).coerceAtLeast(0))
                 val dLog = ui.getDayLog(d.iso)
                 val shape = RoundedCornerShape(11.dp)
+                val bgCol by animateColorAsState(
+                    targetValue = if (selected) c.ind else c.card,
+                    animationSpec = tween(180, easing = HybridEase),
+                    label = "day_bg"
+                )
+                val bdrCol by animateColorAsState(
+                    targetValue = if (selected) c.indL else c.bdr,
+                    animationSpec = tween(180, easing = HybridEase),
+                    label = "day_bdr"
+                )
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .clip(shape)
-                        .background(if (selected) c.ind else c.card)
-                        .border(1.dp, if (selected) c.indL else c.bdr, shape)
-                        .clickable { vm.selectDayIndex(idx) }
+                        .background(bgCol)
+                        .border(1.dp, bdrCol, shape)
+                        .pressScale(0.96f) { vm.selectDayIndex(idx) }
                         .padding(vertical = 6.dp, horizontal = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -139,139 +161,165 @@ fun TodayScreen(
             onQuickEdit = { onQuickEdit("weighInLbl") }
         )
 
-        // Double-Day Segmented Toggle
-        val isDouble = curDay.run != null && curDay.lift != null
-        val activeSeg = if (ui.state.seg == "lift") "lift" else "run"
-        if (isDouble) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(c.card)
-                    .border(1.dp, c.bdr, RoundedCornerShape(12.dp))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                listOf("run" to "Running", "lift" to "Strength").forEach { (segKey, segLabel) ->
-                    val act = activeSeg == segKey
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(34.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(if (act) c.ind else Color.Transparent)
-                            .clickable { vm.setDoubleDaySeg(segKey) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = segLabel,
-                            color = if (act) Color.White else c.sub,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
+        // Directional Day / Week Slide Transition (slideInR / slideInL matching web app CSS)
+        val dayKey = curDay.w * 10 + curDay.di
+        AnimatedContent(
+            targetState = dayKey,
+            transitionSpec = {
+                val forward = targetState >= initialState
+                val offsetPx = { fullWidth: Int ->
+                    val dist = (fullWidth * 0.08f).toInt().coerceAtLeast(24)
+                    if (forward) dist else -dist
                 }
-            }
-        }
+                (slideInHorizontally(tween(navMs, easing = HybridEase), offsetPx) +
+                    fadeIn(tween(navMs, easing = HybridEase))) togetherWith
+                    (slideOutHorizontally(tween((navMs * 0.65f).toInt().coerceAtLeast(1), easing = HybridEase)) { fullWidth ->
+                        val dist = (fullWidth * 0.05f).toInt().coerceAtLeast(16)
+                        if (forward) -dist else dist
+                    } + fadeOut(tween((navMs * 0.65f).toInt().coerceAtLeast(1), easing = HybridEase)))
+            },
+            label = "day_slide"
+        ) { targetDayKey ->
+            val targetW = targetDayKey / 10
+            val targetDi = targetDayKey % 10
+            val animDay = ui.getDay(targetW, targetDi)
+            val animLog = ui.getDayLog(animDay.iso)
+            val isDouble = animDay.run != null && animDay.lift != null
+            val activeSeg = if (ui.state.seg == "lift") "lift" else "run"
 
-        // RUNNING CARD
-        if (curDay.run != null && (!isDouble || activeSeg == "run")) {
-            RunningSessionCard(
-                ui = ui,
-                day = curDay,
-                run = curDay.run,
-                log = log,
-                accMs = accMs,
-                vm = vm,
-                onOpenEditRun = onOpenEditRun,
-                onOpenMove = { onOpenMove("run") },
-                onStartLiveGps = { onStartLiveGps(curDay.iso, curDay.run.title) }
-            )
-        }
-
-        // STRENGTH / MOBILITY CARD
-        if (curDay.lift != null && (!isDouble || activeSeg == "lift")) {
-            StrengthSessionCard(
-                ui = ui,
-                day = curDay,
-                lift = curDay.lift,
-                log = log,
-                accMs = accMs,
-                vm = vm,
-                onOpenMove = { onOpenMove("lift") },
-                onOpenAddExercise = onOpenAddExercise,
-                onOpenEditExercise = onOpenEditExercise,
-                onOpenPlateCalc = onOpenPlateCalc
-            )
-        }
-
-        // REST DAY CARD
-        if (curDay.run == null && curDay.lift == null) {
-            HybridCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            "W${curDay.w} · ${curDay.name} ${curDay.date}",
-                            color = c.sub,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Black
-                        )
-                        Text("Rest & Recovery Day", color = c.txt, fontSize = 18.sp, fontWeight = FontWeight.Black)
-                        Text(
-                            "Hydrate, hit protein target, and sleep 7.5+ hrs.",
-                            color = c.sub,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    KebabMenuButton(
-                        listOf(
-                            MenuAction("+ Add Run") { vm.addRunToDay() },
-                            MenuAction("+ Add Lift") { vm.addLiftToDay() },
-                            MenuAction("↺ Restore Default") { vm.restoreWholeDay() }
-                        )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Gliding Double-Day Segmented Toggle
+                if (isDouble) {
+                    SlidingSegmentedToggle(
+                        leftLabel = "Running",
+                        rightLabel = "Strength",
+                        isRightSelected = activeSeg == "lift",
+                        onSelect = { right -> vm.setDoubleDaySeg(if (right) "lift" else "run") },
+                        animDurationMs = segMs,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
-            }
-        }
 
-        // EXTRA RUNS (synced from Intervals.icu or unscheduled runs)
-        if (log.extraRuns.isNotEmpty()) {
-            log.extraRuns.forEach { extra ->
-                HybridCard(
-                    topAccentColor = c.grn,
-                    watermarkOverlay = if (extra.routePoints.size >= 2) {
-                        {
-                            GpsRouteWatermark(
-                                points = extra.routePoints,
-                                strokeColor = c.grn,
-                                modifier = Modifier.matchParentSize()
+                // Smooth directional slide between Running and Strength on double days
+                AnimatedContent(
+                    targetState = if (isDouble) activeSeg else "single",
+                    transitionSpec = {
+                        val toLift = targetState == "lift"
+                        (slideInHorizontally(tween(segMs, easing = HybridEase)) { w ->
+                            val d = (w * 0.07f).toInt().coerceAtLeast(20)
+                            if (toLift) d else -d
+                        } + fadeIn(tween(segMs, easing = HybridEase))) togetherWith
+                            (slideOutHorizontally(tween((segMs * 0.65f).toInt().coerceAtLeast(1), easing = HybridEase)) { w ->
+                                val d = (w * 0.05f).toInt().coerceAtLeast(14)
+                                if (toLift) -d else d
+                            } + fadeOut(tween((segMs * 0.65f).toInt().coerceAtLeast(1), easing = HybridEase)))
+                    },
+                    label = "double_day_seg"
+                ) { segMode ->
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        // RUNNING CARD
+                        if (animDay.run != null && (!isDouble || segMode == "run")) {
+                            RunningSessionCard(
+                                ui = ui,
+                                day = animDay,
+                                run = animDay.run,
+                                log = animLog,
+                                segMs = segMs,
+                                accMs = accMs,
+                                vm = vm,
+                                onOpenEditRun = onOpenEditRun,
+                                onOpenMove = { onOpenMove("run") },
+                                onStartLiveGps = { onStartLiveGps(animDay.iso, animDay.run.title) }
                             )
                         }
-                    } else null
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("EXTRA RUN · ${extra.source.uppercase(Locale.US)}", color = c.grn, fontSize = 10.sp, fontWeight = FontWeight.Black)
-                            Text(extra.title, color = c.txt, fontSize = 15.sp, fontWeight = FontWeight.Black)
-                            val pace = VdotEngine.calcActualPaceStr(extra.distMi.toString(), extra.timeStr, extra.surface)
-                            Text(
-                                "${String.format(Locale.US, "%.2f", extra.distMi)} mi · ${extra.timeStr} · $pace" +
-                                    if (extra.hr.isNotBlank()) " · HR ${extra.hr}" else "",
-                                color = c.sub,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold
+
+                        // STRENGTH / MOBILITY CARD
+                        if (animDay.lift != null && (!isDouble || segMode == "lift")) {
+                            StrengthSessionCard(
+                                ui = ui,
+                                day = animDay,
+                                lift = animDay.lift,
+                                log = animLog,
+                                accMs = accMs,
+                                vm = vm,
+                                onOpenMove = { onOpenMove("lift") },
+                                onOpenAddExercise = onOpenAddExercise,
+                                onOpenEditExercise = onOpenEditExercise,
+                                onOpenPlateCalc = onOpenPlateCalc
                             )
                         }
-                        StatusPill("SYNCED", c.grn)
+
+                        // REST DAY CARD
+                        if (animDay.run == null && animDay.lift == null) {
+                            HybridCard {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(
+                                            "W${animDay.w} · ${animDay.name} ${animDay.date}",
+                                            color = c.sub,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Black
+                                        )
+                                        Text("Rest & Recovery Day", color = c.txt, fontSize = 18.sp, fontWeight = FontWeight.Black)
+                                        Text(
+                                            "Hydrate, hit protein target, and sleep 7.5+ hrs.",
+                                            color = c.sub,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    KebabMenuButton(
+                                        listOf(
+                                            MenuAction("+ Add Run") { vm.addRunToDay() },
+                                            MenuAction("+ Add Lift") { vm.addLiftToDay() },
+                                            MenuAction("↺ Restore Default") { vm.restoreWholeDay() }
+                                        )
+                                    )
+                                }
+                            }
+                        }
+
+                        // EXTRA RUNS (synced from Intervals.icu or unscheduled runs)
+                        if (animLog.extraRuns.isNotEmpty()) {
+                            animLog.extraRuns.forEach { extra ->
+                                HybridCard(
+                                    topAccentColor = c.grn,
+                                    watermarkOverlay = if (extra.routePoints.size >= 2) {
+                                        {
+                                            GpsRouteWatermark(
+                                                points = extra.routePoints,
+                                                strokeColor = c.grn,
+                                                modifier = Modifier.matchParentSize()
+                                            )
+                                        }
+                                    } else null
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("EXTRA RUN · ${extra.source.uppercase(Locale.US)}", color = c.grn, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                                            Text(extra.title, color = c.txt, fontSize = 15.sp, fontWeight = FontWeight.Black)
+                                            val pace = VdotEngine.calcActualPaceStr(extra.distMi.toString(), extra.timeStr, extra.surface)
+                                            Text(
+                                                "${String.format(Locale.US, "%.2f", extra.distMi)} mi · ${extra.timeStr} · $pace" +
+                                                    if (extra.hr.isNotBlank()) " · HR ${extra.hr}" else "",
+                                                color = c.sub,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        StatusPill("SYNCED", c.grn)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -287,7 +335,13 @@ private fun WeighInBarCard(
     onQuickEdit: () -> Unit
 ) {
     val c = LocalHybridColors.current
+    val accMs = LocalAccAnimMs.current.coerceAtLeast(1)
     var showWeekend by remember { mutableStateOf(false) }
+    val wkndChevRot by animateFloatAsState(
+        targetValue = if (showWeekend) 180f else 0f,
+        animationSpec = tween(accMs, easing = HybridEase),
+        label = "wknd_chev"
+    )
     val wkObj = ui.plan.getOrNull(ui.state.wk - 1) ?: ui.plan.first()
     val satIso = DefaultPlanBuilder.addDaysIso(wkObj.start, 5)
     val sunIso = DefaultPlanBuilder.addDaysIso(wkObj.start, 6)
@@ -333,19 +387,28 @@ private fun WeighInBarCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Box(
+                Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .background(c.card2)
                         .border(1.dp, c.bdr, RoundedCornerShape(999.dp))
-                        .clickable { showWeekend = !showWeekend }
-                        .padding(horizontal = 7.dp, vertical = 4.dp)
+                        .pressScale(0.94f) { showWeekend = !showWeekend }
+                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Text(
-                        "Sat/Sun ($wkndCount/2) ${if (showWeekend) "▴" else "▾"}",
+                        "Sat/Sun ($wkndCount/2)",
                         color = c.indL,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        "▾",
+                        color = c.indL,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.graphicsLayer { rotationZ = wkndChevRot }
                     )
                 }
                 Box(
@@ -365,7 +428,11 @@ private fun WeighInBarCard(
                 }
             }
         }
-        AnimatedVisibility(visible = showWeekend) {
+        AnimatedVisibility(
+            visible = showWeekend,
+            enter = expandVertically(tween(accMs, easing = HybridEase)) + fadeIn(tween(accMs, easing = HybridEase)),
+            exit = shrinkVertically(tween(accMs, easing = HybridEase)) + fadeOut(tween((accMs * 0.75f).toInt().coerceAtLeast(1)))
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -413,6 +480,7 @@ private fun RunningSessionCard(
     day: ResolvedDay,
     run: RunSession,
     log: DayLog,
+    segMs: Int,
     accMs: Int,
     vm: HybridTrackerViewModel,
     onOpenEditRun: () -> Unit,
@@ -423,8 +491,9 @@ private fun RunningSessionCard(
     val runCol = parseHexColor(run.col, c.grn)
     val tm = ui.state.mode == "tm"
     val useRpe = ui.state.rpe || run.defRpe
+    val mult = ui.state.trans.mult
 
-    val routeDurMs = (1100f * ui.state.trans.mult).toInt().coerceAtLeast(10)
+    val routeDurMs = (1100f * mult).toInt().coerceAtLeast(10)
 
     HybridCard(
         topAccentColor = runCol,
@@ -475,18 +544,28 @@ private fun RunningSessionCard(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                // Interval Intensity Bars
+                // Animated Interval Intensity Bars (staggered upward rise with HybridEase)
                 Row(
                     modifier = Modifier.height(26.dp),
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    run.bars.forEach { v ->
-                        val hFrac = (max(20, v) / 100f).coerceIn(0.2f, 1f)
+                    run.bars.forEachIndexed { bIdx, v ->
+                        val targetFrac = (max(20, v) / 100f).coerceIn(0.2f, 1f)
+                        val barAnim = remember(day.iso, run.title, bIdx) { Animatable(0.15f) }
+                        LaunchedEffect(day.iso, run.title, bIdx, targetFrac) {
+                            if (mult > 0.05f) {
+                                delay((bIdx * 32L * mult).toLong())
+                            }
+                            barAnim.animateTo(
+                                targetValue = targetFrac,
+                                animationSpec = tween((340f * mult).toInt().coerceAtLeast(1), easing = HybridEase)
+                            )
+                        }
                         Box(
                             modifier = Modifier
                                 .width(6.dp)
-                                .fillMaxHeight(hFrac)
+                                .fillMaxHeight(barAnim.value)
                                 .clip(RoundedCornerShape(3.dp))
                                 .background(runCol.copy(alpha = 0.88f))
                         )
@@ -504,46 +583,50 @@ private fun RunningSessionCard(
             }
         }
 
-        // Outdoor/Treadmill + RPE + Live GPS Row
+        // Gliding Outdoor/Treadmill + RPE + Live GPS Row
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(c.card2)
-                    .border(1.dp, c.bdr, RoundedCornerShape(999.dp))
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                listOf("out" to "OUTDOOR", "tm" to "TREADMILL").forEach { (mKey, mLabel) ->
-                    val act = ui.state.mode == mKey
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (act) c.ind else Color.Transparent)
-                            .clickable { vm.setRunMode(mKey) }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    ) {
-                        Text(mLabel, color = if (act) Color.White else c.sub, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold)
-                    }
-                }
-            }
+            SlidingSegmentedToggle(
+                leftLabel = "OUTDOOR",
+                rightLabel = "TREADMILL",
+                isRightSelected = tm,
+                onSelect = { isTm -> vm.setRunMode(if (isTm) "tm" else "out") },
+                animDurationMs = segMs,
+                pillStyle = true,
+                height = 26.dp,
+                modifier = Modifier.width(172.dp)
+            )
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                val rpeBg by animateColorAsState(
+                    targetValue = if (useRpe) c.amb.copy(alpha = 0.18f) else c.card2,
+                    animationSpec = tween(200, easing = HybridEase),
+                    label = "rpe_bg"
+                )
+                val rpeBdr by animateColorAsState(
+                    targetValue = if (useRpe) c.amb else c.bdr,
+                    animationSpec = tween(200, easing = HybridEase),
+                    label = "rpe_bdr"
+                )
+                val rpeTxt by animateColorAsState(
+                    targetValue = if (useRpe) c.amb else c.sub,
+                    animationSpec = tween(200, easing = HybridEase),
+                    label = "rpe_txt"
+                )
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(if (useRpe) c.amb.copy(alpha = 0.18f) else c.card2)
-                        .border(1.dp, if (useRpe) c.amb else c.bdr, RoundedCornerShape(999.dp))
-                        .clickable { vm.toggleRpeMode() }
+                        .background(rpeBg)
+                        .border(1.dp, rpeBdr, RoundedCornerShape(999.dp))
+                        .pressScale(0.94f) { vm.toggleRpeMode() }
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
                     Text(
                         "RPE: ${if (useRpe) "ON" else "OFF"}",
-                        color = if (useRpe) c.amb else c.sub,
+                        color = rpeTxt,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
@@ -553,7 +636,7 @@ private fun RunningSessionCard(
                         .clip(RoundedCornerShape(999.dp))
                         .background(c.grn.copy(alpha = 0.16f))
                         .border(1.dp, c.grn.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
-                        .clickable(onClick = onStartLiveGps)
+                        .pressScale(0.94f, onClick = onStartLiveGps)
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -603,6 +686,7 @@ private fun RunningSessionCard(
                 .fillMaxWidth()
                 .clip(spShape)
                 .border(1.dp, c.bdr, spShape)
+                .animateContentSize(tween(segMs, easing = HybridEase))
         ) {
             Box(
                 modifier = Modifier
@@ -664,24 +748,40 @@ private fun RunningSessionCard(
 
         // W14 Race Day Pace Band, Fueling & Pre-Race Gear Checklist
         if (run.isRaceDay) {
-            RaceDaySpecialSection(ui = ui, vm = vm, accMs = accMs)
+            RaceDaySpecialSection(ui = ui, vm = vm, segMs = segMs, accMs = accMs)
         }
 
-        // Mark Run Complete Primary Button
-        Button(
-            onClick = { vm.toggleRunDone() },
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (log.runDone) c.grn else c.ind,
-                contentColor = Color.White
-            ),
-            shape = RoundedCornerShape(11.dp),
-            modifier = Modifier.fillMaxWidth().height(42.dp)
+        // Mark Run Complete Primary Button with smooth color & label transition
+        val doneBtnColor by animateColorAsState(
+            targetValue = if (log.runDone) c.grn else c.ind,
+            animationSpec = tween(240, easing = HybridEase),
+            label = "run_done_bg"
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(42.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(doneBtnColor)
+                .pressScale(0.97f) { vm.toggleRunDone() },
+            contentAlignment = Alignment.Center
         ) {
-            Text(
-                if (log.runDone) "✓ Run Completed" else "Mark Run Complete",
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.Black
-            )
+            AnimatedContent(
+                targetState = log.runDone,
+                transitionSpec = {
+                    (scaleIn(initialScale = 0.88f, animationSpec = tween(200, easing = HybridEase)) +
+                        fadeIn(tween(200, easing = HybridEase))) togetherWith
+                        fadeOut(tween(120))
+                },
+                label = "run_done_lbl"
+            ) { isDone ->
+                Text(
+                    if (isDone) "✓ Run Completed" else "Mark Run Complete",
+                    color = Color.White,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Black
+                )
+            }
         }
 
         // Persistent Post-Run Log Panel
@@ -759,6 +859,7 @@ fun VdotTimeTrialBox(ui: AppUiState, vm: HybridTrackerViewModel) {
 private fun RaceDaySpecialSection(
     ui: AppUiState,
     vm: HybridTrackerViewModel,
+    segMs: Int,
     accMs: Int
 ) {
     val c = LocalHybridColors.current
@@ -844,31 +945,17 @@ private fun RaceDaySpecialSection(
             }
         }
 
-        // NEGATIVE SPLIT / EVEN SPLITS toggle
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(999.dp))
-                .background(c.card)
-                .border(1.dp, c.bdr, RoundedCornerShape(999.dp))
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            listOf(true to "NEGATIVE SPLIT", false to "EVEN SPLITS").forEach { (neg, label) ->
-                val act = ui.state.raceDay.negativeSplit == neg
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (act) c.ind else Color.Transparent)
-                        .clickable { vm.setRaceDayNegativeSplit(neg) }
-                        .padding(vertical = 6.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(label, color = if (act) Color.White else c.sub, fontSize = 11.sp, fontWeight = FontWeight.Black)
-                }
-            }
-        }
+        // Gliding NEGATIVE SPLIT / EVEN SPLITS toggle
+        SlidingSegmentedToggle(
+            leftLabel = "NEGATIVE SPLIT",
+            rightLabel = "EVEN SPLITS",
+            isRightSelected = !ui.state.raceDay.negativeSplit,
+            onSelect = { even -> vm.setRaceDayNegativeSplit(!even) },
+            animDurationMs = segMs,
+            pillStyle = true,
+            height = 30.dp,
+            modifier = Modifier.fillMaxWidth()
+        )
 
         // Mile-by-Mile Pace Band Accordion
         SmoothAccordion(
@@ -929,34 +1016,35 @@ private fun RaceDaySpecialSection(
         ) {
             RaceDayEngine.GEAR_CHECKLIST_ITEMS.forEachIndexed { idx, item ->
                 val done = gearChecked[idx] == true
+                val txtCol by animateColorAsState(
+                    targetValue = if (done) c.sub else c.txt,
+                    animationSpec = tween(200, easing = HybridEase),
+                    label = "gear_txt"
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
                         .background(c.card)
-                        .clickable { vm.toggleGearChecklistItem(idx) }
+                        .pressScale(0.97f) { vm.toggleGearChecklistItem(idx) }
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
                         text = item,
-                        color = if (done) c.sub else c.txt,
+                        color = txtCol,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         textDecoration = if (done) TextDecoration.LineThrough else TextDecoration.None,
                         modifier = Modifier.weight(1f)
                     )
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (done) c.grn else c.card2)
-                            .border(1.5.dp, if (done) c.grn else c.bdr2, RoundedCornerShape(6.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (done) Text("✓", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Black)
-                    }
+                    AnimatedCheckBadge(
+                        checked = done,
+                        size = 24.dp,
+                        cornerRadius = 6.dp,
+                        uncheckedBg = c.card2
+                    )
                 }
             }
         }
@@ -994,7 +1082,13 @@ private fun PostRunLogPanel(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Post-Run Log", color = c.txt, fontSize = 12.sp, fontWeight = FontWeight.Black)
-                if (hasLog) StatusPill("LOGGED", c.grn)
+                AnimatedVisibility(
+                    visible = hasLog,
+                    enter = scaleIn(initialScale = 0.75f, animationSpec = tween(220, easing = HybridEase)) + fadeIn(tween(220)),
+                    exit = scaleOut(targetScale = 0.75f, animationSpec = tween(150)) + fadeOut(tween(150))
+                ) {
+                    StatusPill("LOGGED", c.grn)
+                }
             }
             SmallActionChip("Fill Planned", c.card, c.txt, c.bdr2) { vm.fillPlannedRun() }
         }
@@ -1086,7 +1180,7 @@ private fun PostRunLogPanel(
             }
         }
 
-        // How It Felt Chips
+        // How It Felt Chips with smooth animated selection & pressScale
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text("HOW IT FELT", color = c.sub, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold)
             @OptIn(ExperimentalLayoutApi::class)
@@ -1096,15 +1190,30 @@ private fun PostRunLogPanel(
             ) {
                 listOf("Strong", "Steady", "Heavy Legs", "Tight Joints", "Heat/Wind").forEach { chip ->
                     val on = log.actFeel.contains(chip)
+                    val chipBg by animateColorAsState(
+                        targetValue = if (on) c.ind.copy(alpha = 0.24f) else c.card,
+                        animationSpec = tween(180, easing = HybridEase),
+                        label = "feel_bg"
+                    )
+                    val chipBdr by animateColorAsState(
+                        targetValue = if (on) c.indL else c.bdr2,
+                        animationSpec = tween(180, easing = HybridEase),
+                        label = "feel_bdr"
+                    )
+                    val chipTxt by animateColorAsState(
+                        targetValue = if (on) c.txt else c.sub,
+                        animationSpec = tween(180, easing = HybridEase),
+                        label = "feel_txt"
+                    )
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
-                            .background(if (on) c.ind.copy(alpha = 0.24f) else c.card)
-                            .border(1.dp, if (on) c.indL else c.bdr2, RoundedCornerShape(999.dp))
-                            .clickable { vm.toggleFeelChip(chip) }
+                            .background(chipBg)
+                            .border(1.dp, chipBdr, RoundedCornerShape(999.dp))
+                            .pressScale(0.94f) { vm.toggleFeelChip(chip) }
                             .padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
-                        Text(chip, color = if (on) c.txt else c.sub, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(chip, color = chipTxt, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
                     }
                 }
             }
@@ -1208,38 +1317,39 @@ private fun StrengthSessionCard(
         }
 
         if (lift.mob) {
-            // Mobility checklist
+            // Mobility checklist with bouncy checkmarks & tactile pressScale
             lift.items.forEachIndexed { idx, item ->
                 val done = log.mob[idx] == true
+                val mobTxtCol by animateColorAsState(
+                    targetValue = if (done) c.sub else c.txt,
+                    animationSpec = tween(200, easing = HybridEase),
+                    label = "mob_txt"
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(11.dp))
                         .background(c.card2)
                         .border(1.dp, c.bdr, RoundedCornerShape(11.dp))
-                        .clickable { vm.toggleMobilityItem(idx) }
+                        .pressScale(0.97f) { vm.toggleMobilityItem(idx) }
                         .padding(horizontal = 11.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
                         text = item,
-                        color = if (done) c.sub else c.txt,
+                        color = mobTxtCol,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold,
                         textDecoration = if (done) TextDecoration.LineThrough else TextDecoration.None,
                         modifier = Modifier.weight(1f)
                     )
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (done) c.grn else c.card)
-                            .border(1.5.dp, if (done) c.grn else c.bdr2, RoundedCornerShape(8.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (done) Text("✓", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Black)
-                    }
+                    AnimatedCheckBadge(
+                        checked = done,
+                        size = 28.dp,
+                        cornerRadius = 8.dp,
+                        uncheckedBg = c.card
+                    )
                 }
             }
         } else {
@@ -1265,7 +1375,13 @@ private fun StrengthSessionCard(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(dispName, color = c.txt, fontSize = 13.5.sp, fontWeight = FontWeight.Black)
-                                if (isSwapped) StatusPill("SWAPPED", c.amb)
+                                AnimatedVisibility(
+                                    visible = isSwapped,
+                                    enter = scaleIn(initialScale = 0.75f, animationSpec = tween(180, easing = HybridEase)) + fadeIn(tween(180)),
+                                    exit = scaleOut(targetScale = 0.75f, animationSpec = tween(140)) + fadeOut(tween(140))
+                                ) {
+                                    StatusPill("SWAPPED", c.amb)
+                                }
                             }
                             Text(
                                 "${ex.role} · $doneCnt/${ex.sets} sets",
@@ -1300,7 +1416,11 @@ private fun StrengthSessionCard(
                             onSelect = { vm.selectExerciseSwap(ex.id, it) },
                             height = 32.dp
                         )
-                        if (sw.isCustom) {
+                        AnimatedVisibility(
+                            visible = sw.isCustom,
+                            enter = expandVertically(tween(accMs, easing = HybridEase)) + fadeIn(tween(accMs, easing = HybridEase)),
+                            exit = shrinkVertically(tween(accMs, easing = HybridEase)) + fadeOut(tween((accMs * 0.75f).toInt().coerceAtLeast(1)))
+                        ) {
                             CompactInput(
                                 value = sw.custom,
                                 onValueChange = { vm.setCustomExerciseName(ex.id, it) },
@@ -1372,33 +1492,32 @@ private fun StrengthSessionCard(
                                     .clip(RoundedCornerShape(7.dp))
                                     .background(c.card)
                                     .border(1.dp, c.bdr, RoundedCornerShape(7.dp))
-                                    .clickable { vm.startRestTimer(ex.rest) },
+                                    .pressScale(0.92f) { vm.startRestTimer(ex.rest) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text("⏱ ${ex.rest}s", color = c.indL, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                             }
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (st.done) c.grn else c.card)
-                                    .border(1.5.dp, if (st.done) c.grn else c.bdr2, RoundedCornerShape(8.dp))
-                                    .clickable { vm.toggleSetDone(ex, s) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (st.done) Text("✓", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Black)
-                            }
+                            AnimatedCheckBadge(
+                                checked = st.done,
+                                size = 30.dp,
+                                cornerRadius = 8.dp,
+                                uncheckedBg = c.card,
+                                onClick = { vm.toggleSetDone(ex, s) }
+                            )
                         }
                     }
                 }
             }
 
             // + Add Exercise Button
-            OutlinedButton(
-                onClick = onOpenAddExercise,
-                shape = RoundedCornerShape(10.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, c.bdr2),
-                modifier = Modifier.fillMaxWidth().height(36.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(1.dp, c.bdr2, RoundedCornerShape(10.dp))
+                    .pressScale(0.97f, onClick = onOpenAddExercise),
+                contentAlignment = Alignment.Center
             ) {
                 Text("+ Add Exercise", color = c.txt, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
             }

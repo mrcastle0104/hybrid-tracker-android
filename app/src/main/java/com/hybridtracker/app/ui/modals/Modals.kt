@@ -1,9 +1,22 @@
 package com.hybridtracker.app.ui.modals
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -15,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -40,6 +55,17 @@ fun HybridModalContainer(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val c = LocalHybridColors.current
+    val modalMs = LocalModalAnimMs.current.coerceAtLeast(1)
+    val enterProg = remember { Animatable(0f) }
+    val slidePx = with(LocalDensity.current) { 26.dp.toPx() }
+
+    LaunchedEffect(Unit) {
+        enterProg.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = modalMs, easing = HybridEase)
+        )
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -47,19 +73,31 @@ fun HybridModalContainer(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.65f))
-                .clickable(onClick = onDismiss)
+                .background(Color.Black.copy(alpha = 0.65f * enterProg.value))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
                 .navigationBarsPadding()
                 .imePadding()
                 .padding(12.dp),
             contentAlignment = Alignment.BottomCenter
         ) {
             val shape = RoundedCornerShape(16.dp)
+            val p = enterProg.value
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 500.dp)
                     .heightIn(max = 680.dp)
+                    .graphicsLayer {
+                        alpha = p
+                        translationY = slidePx * (1f - p)
+                        val s = 0.96f + 0.04f * p
+                        scaleX = s
+                        scaleY = s
+                    }
                     .clip(shape)
                     .background(c.card)
                     .border(1.dp, c.bdr2, shape)
@@ -79,7 +117,7 @@ fun HybridModalContainer(
                             .clip(RoundedCornerShape(9.dp))
                             .background(c.card2)
                             .border(1.dp, c.bdr, RoundedCornerShape(9.dp))
-                            .clickable(onClick = onDismiss),
+                            .pressScale(0.90f, onClick = onDismiss),
                         contentAlignment = Alignment.Center
                     ) {
                         Text("✕", color = c.sub, fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -105,6 +143,8 @@ fun PlateCalculatorDialog(
     onDismiss: () -> Unit
 ) {
     val c = LocalHybridColors.current
+    val segMs = LocalSegAnimMs.current.coerceAtLeast(1)
+    val accMs = LocalAccAnimMs.current.coerceAtLeast(1)
     var lbsStr by remember { mutableStateOf(String.format(Locale.US, "%.0f", initialLbs)) }
     var kgStr by remember { mutableStateOf(String.format(Locale.US, "%.1f", PlateCalculatorEngine.lbsToKg(initialLbs))) }
     var barKg by remember { mutableStateOf(20.0) }
@@ -154,63 +194,73 @@ fun PlateCalculatorDialog(
             }
         }
 
-        // Bar / Pin Tare Chips
+        // Bar / Pin Tare Chips with smooth animated selection & pressScale
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text("BAR / PIN TARE", color = c.sub, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 PlateCalculatorEngine.TARE_OPTIONS.forEach { (tareVal, label) ->
                     val on = barKg == tareVal
+                    val chipBg by animateColorAsState(
+                        targetValue = if (on) c.ind else c.card2,
+                        animationSpec = tween(180, easing = HybridEase),
+                        label = "tare_bg"
+                    )
+                    val chipBdr by animateColorAsState(
+                        targetValue = if (on) c.indL else c.bdr2,
+                        animationSpec = tween(180, easing = HybridEase),
+                        label = "tare_bdr"
+                    )
+                    val chipTxt by animateColorAsState(
+                        targetValue = if (on) Color.White else c.sub,
+                        animationSpec = tween(180, easing = HybridEase),
+                        label = "tare_txt"
+                    )
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(9.dp))
-                            .background(if (on) c.ind else c.card2)
-                            .border(1.dp, if (on) c.indL else c.bdr2, RoundedCornerShape(9.dp))
-                            .clickable {
+                            .background(chipBg)
+                            .border(1.dp, chipBdr, RoundedCornerShape(9.dp))
+                            .pressScale(0.94f) {
                                 barKg = tareVal
                                 if (tareVal == 0.0) mode = PlateMode.SINGLE_PIN
                             }
                             .padding(vertical = 7.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(label, color = if (on) Color.White else c.sub, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                        Text(label, color = chipTxt, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
                     }
                 }
             }
         }
 
-        // Mode Toggle: PER SIDE (x2) vs SINGLE PIN (x1)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(999.dp))
-                .background(c.card2)
-                .border(1.dp, c.bdr, RoundedCornerShape(999.dp))
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            listOf(PlateMode.PER_SIDE to "PER SIDE (×2)", PlateMode.SINGLE_PIN to "SINGLE PIN (×1)").forEach { (m, lbl) ->
-                val act = mode == m
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (act) c.ind else Color.Transparent)
-                        .clickable { mode = m }
-                        .padding(vertical = 6.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(lbl, color = if (act) Color.White else c.sub, fontSize = 11.sp, fontWeight = FontWeight.Black)
-                }
-            }
-        }
+        // Gliding Mode Toggle: PER SIDE (×2) vs SINGLE PIN (×1)
+        SlidingSegmentedToggle(
+            leftLabel = "PER SIDE (×2)",
+            rightLabel = "SINGLE PIN (×1)",
+            isRightSelected = mode == PlateMode.SINGLE_PIN,
+            onSelect = { single -> mode = if (single) PlateMode.SINGLE_PIN else PlateMode.PER_SIDE },
+            animDurationMs = segMs,
+            pillStyle = true,
+            height = 30.dp,
+            modifier = Modifier.fillMaxWidth()
+        )
 
-        if (mode == PlateMode.PER_SIDE) {
+        AnimatedVisibility(
+            visible = mode == PlateMode.PER_SIDE,
+            enter = expandVertically(tween(accMs, easing = HybridEase)) + fadeIn(tween(accMs, easing = HybridEase)),
+            exit = shrinkVertically(tween(accMs, easing = HybridEase)) + fadeOut(tween((accMs * 0.7f).toInt().coerceAtLeast(1)))
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.clickable { useCollars = !useCollars }
+                modifier = Modifier.pressScale(0.98f) { useCollars = !useCollars }
             ) {
-                Checkbox(checked = useCollars, onCheckedChange = { useCollars = it }, modifier = Modifier.size(20.dp))
+                AnimatedCheckBadge(
+                    checked = useCollars,
+                    size = 22.dp,
+                    cornerRadius = 6.dp,
+                    uncheckedBg = c.card2
+                )
                 Spacer(Modifier.width(8.dp))
                 Text("2.5kg Collars (+5.0 kg total tare)", color = c.sub, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
             }
@@ -238,6 +288,7 @@ private fun PlateResultCard(
     accentColor: Color? = null
 ) {
     val c = LocalHybridColors.current
+    val segMs = LocalSegAnimMs.current.coerceAtLeast(1)
     val diffSign = if (result.diffLbs >= 0.0) "+" else ""
     val actualPill = String.format(
         Locale.US,
@@ -254,6 +305,7 @@ private fun PlateResultCard(
             .clip(RoundedCornerShape(11.dp))
             .background(c.card2)
             .border(1.dp, accentColor?.copy(alpha = 0.4f) ?: c.bdr, RoundedCornerShape(11.dp))
+            .animateContentSize(tween(segMs, easing = HybridEase))
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -307,10 +359,17 @@ fun LiveGpsRunDialog(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            StatusPill(
-                if (gps.paused) "PAUSED" else "GPS TRACKING LIVE",
-                if (gps.paused) c.amb else c.grn
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LivePulsingDot(
+                    color = if (gps.paused) c.amb else c.grn,
+                    active = !gps.paused,
+                    size = 8.dp
+                )
+                StatusPill(
+                    if (gps.paused) "PAUSED" else "GPS TRACKING LIVE",
+                    if (gps.paused) c.amb else c.grn
+                )
+            }
             Text("${gps.points.size} GPS pts", color = c.sub, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
 
@@ -410,6 +469,7 @@ fun AccountManagerDialog(
     onDismiss: () -> Unit
 ) {
     val c = LocalHybridColors.current
+    val accMs = LocalAccAnimMs.current.coerceAtLeast(1)
     var showCreate by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     var newEmail by remember { mutableStateOf("") }
@@ -462,7 +522,11 @@ fun AccountManagerDialog(
             }
         }
 
-        if (ui.googleAuthError.isNotBlank()) {
+        AnimatedVisibility(
+            visible = ui.googleAuthError.isNotBlank(),
+            enter = expandVertically(tween(accMs, easing = HybridEase)) + fadeIn(tween(accMs, easing = HybridEase)),
+            exit = shrinkVertically(tween(accMs, easing = HybridEase)) + fadeOut(tween((accMs * 0.7f).toInt().coerceAtLeast(1)))
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -481,34 +545,39 @@ fun AccountManagerDialog(
             }
         }
 
-        if (pinPromptUser != null) {
-            val target = pinPromptUser!!
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(c.card2)
-                    .border(1.dp, c.indL, RoundedCornerShape(11.dp))
-                    .padding(11.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("Enter PIN for ${target.displayName}", color = c.txt, fontSize = 13.sp, fontWeight = FontWeight.Black)
-                CompactInput(
-                    value = pinAttempt,
-                    onValueChange = { pinAttempt = it },
-                    placeholder = "4-digit PIN",
-                    keyboardType = KeyboardType.NumberPassword
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SmallActionChip("Cancel", c.card, c.sub, c.bdr2) {
-                        pinPromptUser = null
-                        pinAttempt = ""
-                    }
-                    SmallActionChip("Unlock & Switch", c.ind, Color.White, c.indL) {
-                        if (onSwitchUser(target.id, pinAttempt)) {
+        AnimatedVisibility(
+            visible = pinPromptUser != null,
+            enter = expandVertically(tween(accMs, easing = HybridEase)) + fadeIn(tween(accMs, easing = HybridEase)),
+            exit = shrinkVertically(tween(accMs, easing = HybridEase)) + fadeOut(tween((accMs * 0.7f).toInt().coerceAtLeast(1)))
+        ) {
+            pinPromptUser?.let { target ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(c.card2)
+                        .border(1.dp, c.indL, RoundedCornerShape(11.dp))
+                        .padding(11.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Enter PIN for ${target.displayName}", color = c.txt, fontSize = 13.sp, fontWeight = FontWeight.Black)
+                    CompactInput(
+                        value = pinAttempt,
+                        onValueChange = { pinAttempt = it },
+                        placeholder = "4-digit PIN",
+                        keyboardType = KeyboardType.NumberPassword
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SmallActionChip("Cancel", c.card, c.sub, c.bdr2) {
                             pinPromptUser = null
                             pinAttempt = ""
-                            onDismiss()
+                        }
+                        SmallActionChip("Unlock & Switch", c.ind, Color.White, c.indL) {
+                            if (onSwitchUser(target.id, pinAttempt)) {
+                                pinPromptUser = null
+                                pinAttempt = ""
+                                onDismiss()
+                            }
                         }
                     }
                 }
@@ -519,13 +588,23 @@ fun AccountManagerDialog(
         ui.users.forEach { user ->
             val isActive = user.id == ui.activeUser?.id
             val avCol = parseHexColor(user.avatarColorHex)
+            val rowBg by animateColorAsState(
+                targetValue = if (isActive) c.ind.copy(alpha = 0.16f) else c.card2,
+                animationSpec = tween(200, easing = HybridEase),
+                label = "prof_bg"
+            )
+            val rowBdr by animateColorAsState(
+                targetValue = if (isActive) c.indL else c.bdr,
+                animationSpec = tween(200, easing = HybridEase),
+                label = "prof_bdr"
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(11.dp))
-                    .background(if (isActive) c.ind.copy(alpha = 0.16f) else c.card2)
-                    .border(1.dp, if (isActive) c.indL else c.bdr, RoundedCornerShape(11.dp))
-                    .clickable {
+                    .background(rowBg)
+                    .border(1.dp, rowBdr, RoundedCornerShape(11.dp))
+                    .pressScale(0.98f) {
                         if (!isActive) {
                             if (user.passcode.isNotBlank()) {
                                 pinPromptUser = user
@@ -568,16 +647,28 @@ fun AccountManagerDialog(
             }
         }
 
-        if (!showCreate) {
-            OutlinedButton(
-                onClick = { showCreate = true },
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, c.bdr2),
-                modifier = Modifier.fillMaxWidth().height(38.dp)
+        AnimatedVisibility(
+            visible = !showCreate,
+            enter = expandVertically(tween(accMs, easing = HybridEase)) + fadeIn(tween(accMs, easing = HybridEase)),
+            exit = shrinkVertically(tween(accMs, easing = HybridEase)) + fadeOut(tween((accMs * 0.7f).toInt().coerceAtLeast(1)))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(1.dp, c.bdr2, RoundedCornerShape(10.dp))
+                    .pressScale(0.97f) { showCreate = true },
+                contentAlignment = Alignment.Center
             ) {
                 Text("+ Create Local Offline Profile", color = c.txt, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
             }
-        } else {
+        }
+        AnimatedVisibility(
+            visible = showCreate,
+            enter = expandVertically(tween(accMs, easing = HybridEase)) + fadeIn(tween(accMs, easing = HybridEase)),
+            exit = shrinkVertically(tween(accMs, easing = HybridEase)) + fadeOut(tween((accMs * 0.7f).toInt().coerceAtLeast(1)))
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -596,13 +687,25 @@ fun AccountManagerDialog(
                     avatarColors.forEach { hex ->
                         val col = parseHexColor(hex)
                         val sel = chosenColor == hex
+                        val swatchScale by animateFloatAsState(
+                            targetValue = if (sel) 1.18f else 1f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            ),
+                            label = "swatch_scale"
+                        )
                         Box(
                             modifier = Modifier
                                 .size(24.dp)
+                                .graphicsLayer {
+                                    scaleX = swatchScale
+                                    scaleY = swatchScale
+                                }
                                 .clip(CircleShape)
                                 .background(col)
                                 .border(if (sel) 2.5.dp else 0.dp, Color.White, CircleShape)
-                                .clickable { chosenColor = hex }
+                                .pressScale(0.90f) { chosenColor = hex }
                         )
                     }
                 }
@@ -801,9 +904,14 @@ fun EditExerciseDialog(
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.clickable { autoBo = !autoBo }
+            modifier = Modifier.pressScale(0.98f) { autoBo = !autoBo }
         ) {
-            Checkbox(checked = autoBo, onCheckedChange = { autoBo = it }, modifier = Modifier.size(20.dp))
+            AnimatedCheckBadge(
+                checked = autoBo,
+                size = 22.dp,
+                cornerRadius = 6.dp,
+                uncheckedBg = c.card2
+            )
             Spacer(Modifier.width(8.dp))
             Text("Auto -15% Back-Offs from Top Set", color = c.txt, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
@@ -839,6 +947,7 @@ fun MoveSessionDialog(
     onDismiss: () -> Unit
 ) {
     val c = LocalHybridColors.current
+    val accMs = LocalAccAnimMs.current.coerceAtLeast(1)
     val cur = ui.getCurDay()
     var targetWk by remember { mutableStateOf(cur.w) }
     var targetDi by remember { mutableStateOf(cur.di) }
@@ -846,6 +955,16 @@ fun MoveSessionDialog(
 
     val dst = ui.getDay(targetWk, targetDi)
     val existingTitle = if (kind == "run") dst.run?.title else dst.lift?.title
+    val conflictBdr by animateColorAsState(
+        targetValue = if (existingTitle != null) c.amb else c.bdr,
+        animationSpec = tween(220, easing = HybridEase),
+        label = "move_bdr"
+    )
+    val conflictTxt by animateColorAsState(
+        targetValue = if (existingTitle != null) c.amb else c.txt,
+        animationSpec = tween(220, easing = HybridEase),
+        label = "move_txt"
+    )
 
     HybridModalContainer(title = "Move ${if (kind == "run") "Run" else "Lift"}", onDismiss = onDismiss) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -869,18 +988,22 @@ fun MoveSessionDialog(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
                 .background(c.card2)
-                .border(1.dp, if (existingTitle != null) c.amb else c.bdr, RoundedCornerShape(10.dp))
+                .border(1.dp, conflictBdr, RoundedCornerShape(10.dp))
                 .padding(10.dp)
         ) {
             Text(
                 if (existingTitle != null) "Conflict on W$targetWk ${dst.name} (${dst.date}): Already has $existingTitle."
                 else "Destination W$targetWk ${dst.name} (${dst.date}): Slot is open.",
-                color = if (existingTitle != null) c.amb else c.txt,
+                color = conflictTxt,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
             )
         }
-        if (existingTitle != null) {
+        AnimatedVisibility(
+            visible = existingTitle != null,
+            enter = expandVertically(tween(accMs, easing = HybridEase)) + fadeIn(tween(accMs, easing = HybridEase)),
+            exit = shrinkVertically(tween(accMs, easing = HybridEase)) + fadeOut(tween((accMs * 0.7f).toInt().coerceAtLeast(1)))
+        ) {
             ModalField("Conflict Handling") {
                 CompactDropdown(
                     selectedLabel = if (swapOnConflict) "Swap both sessions" else "Replace target session",
