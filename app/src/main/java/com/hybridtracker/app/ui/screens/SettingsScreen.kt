@@ -124,6 +124,18 @@ fun SettingsScreen(
                     fontWeight = FontWeight.Black
                 )
             }
+            if (ui.googleAuthError.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(c.red.copy(alpha = 0.12f))
+                        .border(1.dp, c.red.copy(alpha = 0.35f), RoundedCornerShape(9.dp))
+                        .padding(9.dp)
+                ) {
+                    Text(ui.googleAuthError, color = c.ceilTxt, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, lineHeight = 15.sp)
+                }
+            }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = onOpenAccountManager,

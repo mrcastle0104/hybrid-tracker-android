@@ -55,7 +55,8 @@ data class AppUiState(
     val isHealthSyncing: Boolean = false,
     val googleWebClientId: String = "",
     val appSigningSha1: String = "",
-    val isGoogleSigningIn: Boolean = false
+    val isGoogleSigningIn: Boolean = false,
+    val googleAuthError: String = ""
 ) {
     val activeRegimen: TrainingRegimen
         get() = state.regimens.firstOrNull { it.id == state.activeRegimenId }
@@ -1386,15 +1387,15 @@ class HybridTrackerViewModel(application: Application) : AndroidViewModel(applic
     // ==================== GOOGLE SINGLE SIGN-ON (SSO) ====================
 
     fun saveGoogleWebClientId(clientId: String) {
-        val clean = clientId.trim()
+        val clean = clientId.trim().replace("\n", "").replace(" ", "")
         googleAuth.saveWebClientId(clean)
-        _ui.value = _ui.value.copy(googleWebClientId = clean)
+        _ui.value = _ui.value.copy(googleWebClientId = clean, googleAuthError = "")
         if (clean.isNotBlank()) showToast("Google Web Client ID saved ✓")
     }
 
     fun signInWithGoogle(activityContext: Context, onComplete: () -> Unit = {}) {
         viewModelScope.launch {
-            _ui.value = _ui.value.copy(isGoogleSigningIn = true)
+            _ui.value = _ui.value.copy(isGoogleSigningIn = true, googleAuthError = "")
             val currentFbCfg = _ui.value.state.firebase
             val res = googleAuth.signInWithGoogle(activityContext, _ui.value.googleWebClientId)
             res.onSuccess { info ->
@@ -1446,6 +1447,7 @@ class HybridTrackerViewModel(application: Application) : AndroidViewModel(applic
 
                 _ui.value = _ui.value.copy(
                     isGoogleSigningIn = false,
+                    googleAuthError = "",
                     users = allUsers,
                     activeUser = entity.toProfile(),
                     state = fixed,
@@ -1480,8 +1482,9 @@ class HybridTrackerViewModel(application: Application) : AndroidViewModel(applic
                     }
                 }
             }.onFailure { err ->
-                _ui.value = _ui.value.copy(isGoogleSigningIn = false)
-                showToast(err.message ?: "Google Sign-In failed")
+                val msg = err.message ?: "Google Sign-In failed"
+                _ui.value = _ui.value.copy(isGoogleSigningIn = false, googleAuthError = msg)
+                showToast(msg.take(90))
             }
         }
     }

@@ -1,6 +1,8 @@
 package com.hybridtracker.app.data
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Base64
@@ -11,6 +13,7 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.hybridtracker.app.BuildConfig
@@ -38,7 +41,7 @@ class GoogleAuthManager(private val appContext: Context) {
     }
 
     fun saveWebClientId(clientId: String) {
-        prefs.edit().putString(KEY_WEB_CLIENT_ID, clientId.trim()).apply()
+        prefs.edit().putString(KEY_WEB_CLIENT_ID, clientId.trim().replace("\n", "").replace(" ", "")).apply()
     }
 
     /**
@@ -64,77 +67,143 @@ class GoogleAuthManager(private val appContext: Context) {
         }.getOrDefault("Unavailable")
     }
 
-    suspend fun signInWithGoogle(activityContext: Context, explicitClientId: String? = null): Result<GoogleAccountInfo> {
-        val clientId = (explicitClientId ?: getWebClientId()).trim()
+    suspend fun signInWithGoogle(context: Context, explicitClientId: String? = null): Result<GoogleAccountInfo> {
+        val clientId = (explicitClientId ?: getWebClientId())
+            .trim()
+            .replace("\n", "")
+            .replace(" ", "")
         if (clientId.isBlank() || !clientId.endsWith(".apps.googleusercontent.com")) {
             return Result.failure(
                 IllegalStateException(
-                    "Enter your Google OAuth Web Client ID (*.apps.googleusercontent.com) in Google SSO Setup first."
+                    "Enter your Google Web OAuth Client ID (*.apps.googleusercontent.com) in Google SSO Setup first."
                 )
             )
         }
 
-        return try {
-            val credentialManager = CredentialManager.create(activityContext)
-            val nonce = sha256Hex(UUID.randomUUID().toString())
-            val googleOption = GetSignInWithGoogleOption.Builder(clientId)
+        // Credential Manager requires the real Activity context (not a Compose ContextThemeWrapper)
+        val activity = context.findActivity()
+            ?: return Result.failure(IllegalStateException("Could not resolve Activity context for Google Sign-In."))
+
+        val credentialManager = CredentialManager.create(activity)
+        val nonce = sha256Hex(UUID.randomUUID().toString())
+
+        // Attempt 1: Explicit "Sign in with Google" bottom sheet
+        val primaryAttempt = runCatching {
+            val option = GetSignInWithGoogleOption.Builder(clientId)
                 .setNonce(nonce)
                 .build()
-
             val request = GetCredentialRequest.Builder()
-                .addCredentialOption(googleOption)
+                .addCredentialOption(option)
                 .build()
+            val response = credentialManager.getCredential(request = request, context = activity)
+            parseGoogleCredential(response.credential)
+        }
+        if (primaryAttempt.isSuccess) return primaryAttempt
 
-            val response = credentialManager.getCredential(
-                request = request,
-                context = activityContext
+        val primaryErr = primaryAttempt.exceptionOrNull()
+        val primaryMsg = formatCredentialError(primaryErr)
+
+        // If the user explicitly pressed Back/dismissed, don't immediately re-prompt
+        if (primaryErr is GetCredentialCancellationException && isTrueUserDismissal(primaryErr)) {
+            return Result.failure(IllegalStateException(primaryMsg))
+        }
+
+        // Attempt 2: Fallback to GetGoogleIdOption (handles One Tap / Play Services quirks)
+        val fallbackAttempt = runCatching {
+            val option = GetGoogleIdOption.Builder()
+                .setFilterByAuthorizedAccounts(false)
+                .setServerClientId(clientId)
+                .setAutoSelectEnabled(false)
+                .setNonce(nonce)
+                .build()
+            val request = GetCredentialRequest.Builder()
+                .addCredentialOption(option)
+                .build()
+            val response = credentialManager.getCredential(request = request, context = activity)
+            parseGoogleCredential(response.credential)
+        }
+        if (fallbackAttempt.isSuccess) return fallbackAttempt
+
+        val fallbackErr = fallbackAttempt.exceptionOrNull()
+        val bestMsg = formatCredentialError(primaryErr ?: fallbackErr)
+        return Result.failure(IllegalStateException(bestMsg))
+    }
+
+    private fun parseGoogleCredential(credential: androidx.credentials.Credential): GoogleAccountInfo {
+        if (credential is CustomCredential &&
+            credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+        ) {
+            val googleCred = GoogleIdTokenCredential.createFrom(credential.data)
+            val idToken = googleCred.idToken
+            val sub = extractJwtSubject(idToken).ifBlank { googleCred.id }
+            val email = googleCred.id
+            val displayName = googleCred.displayName?.takeIf { it.isNotBlank() }
+                ?: email.substringBefore("@").ifBlank { "Google Athlete" }
+            val photoUrl = googleCred.profilePictureUri?.toString().orEmpty()
+
+            return GoogleAccountInfo(
+                googleSubject = sub,
+                email = email,
+                displayName = displayName,
+                photoUrl = photoUrl,
+                idToken = idToken
             )
+        }
+        error("Unexpected credential type: ${credential.type}")
+    }
 
-            val credential = response.credential
-            if (credential is CustomCredential &&
-                credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
-            ) {
-                val googleCred = GoogleIdTokenCredential.createFrom(credential.data)
-                val idToken = googleCred.idToken
-                val sub = extractJwtSubject(idToken).ifBlank { googleCred.id }
-                val email = googleCred.id
-                val displayName = googleCred.displayName?.takeIf { it.isNotBlank() }
-                    ?: email.substringBefore("@").ifBlank { "Google Athlete" }
-                val photoUrl = googleCred.profilePictureUri?.toString().orEmpty()
+    private fun isTrueUserDismissal(err: GetCredentialCancellationException): Boolean {
+        val raw = err.errorMessage?.toString().orEmpty()
+        // Play Services attaches error codes like [28444] or "Developer console" when it's a config error, not user tap-away
+        if (raw.contains("28444") ||
+            raw.contains("Developer", ignoreCase = true) ||
+            raw.contains("console", ignoreCase = true) ||
+            raw.contains("client", ignoreCase = true) ||
+            raw.contains("10:", ignoreCase = true) ||
+            raw.contains("16:", ignoreCase = true)
+        ) {
+            return false
+        }
+        return raw.contains("cancelled by the user", ignoreCase = true) ||
+            raw.contains("canceled by the user", ignoreCase = true)
+    }
 
-                Result.success(
-                    GoogleAccountInfo(
-                        googleSubject = sub,
-                        email = email,
-                        displayName = displayName,
-                        photoUrl = photoUrl,
-                        idToken = idToken
-                    )
-                )
-            } else {
-                Result.failure(IllegalStateException("Unexpected credential type returned by Credential Manager."))
-            }
-        } catch (_: GetCredentialCancellationException) {
-            Result.failure(IllegalStateException("Google Sign-In cancelled"))
-        } catch (e: NoCredentialException) {
-            Result.failure(
-                IllegalStateException(
-                    "No Google account credential available. Verify package '${appContext.packageName}' and SHA-1 are registered in your Google Cloud / Firebase project."
-                )
-            )
-        } catch (e: GetCredentialException) {
-            val detail = e.errorMessage?.toString() ?: e.message ?: "Google Sign-In failed"
-            Result.failure(IllegalStateException("Google Sign-In failed: $detail"))
-        } catch (e: Exception) {
-            Result.failure(IllegalStateException("Google Sign-In error: ${e.message ?: "Unknown error"}"))
+    private fun formatCredentialError(err: Throwable?): String {
+        if (err == null) return "Google Sign-In failed (unknown error)"
+        val raw = when (err) {
+            is GetCredentialException -> err.errorMessage?.toString()?.takeIf { it.isNotBlank() } ?: err.message.orEmpty()
+            else -> err.message.orEmpty()
+        }
+        val typeTag = err::class.java.simpleName
+
+        return when {
+            raw.contains("28444") || raw.contains("Developer console", ignoreCase = true) || raw.contains("10:") ->
+                "OAuth config mismatch ($raw). Verify: (1) You pasted the WEB Client ID (not Android Client ID), (2) Both Android & Web OAuth clients are in the same GCP/Firebase project, (3) SHA-1 matches this app, and (4) Your Gmail is listed under OAuth Audience → Test users."
+            err is NoCredentialException ->
+                "No Google credential available ($raw). Make sure you are signed into a Google account on this phone and that package '${appContext.packageName}' + SHA-1 are registered in your project."
+            err is GetCredentialCancellationException && raw.isNotBlank() ->
+                "Google Sign-In cancelled ($raw). If you didn't dismiss the sheet, check that you pasted the WEB Client ID (not Android Client ID) and added your Gmail under OAuth Test users."
+            err is GetCredentialCancellationException ->
+                "Google Sign-In cancelled ($typeTag). If no Google account picker appeared, double-check you pasted the WEB Client ID (not Android Client ID), wait 2–3 min for SHA-1 propagation, and ensure your Gmail is a Test user on the OAuth consent screen."
+            else ->
+                "Google Sign-In failed ($typeTag): ${raw.ifBlank { "Unknown error" }}"
         }
     }
 
     suspend fun clearCredentialState(context: Context) {
         runCatching {
-            val cm = CredentialManager.create(context)
+            val cm = CredentialManager.create(context.findActivity() ?: context)
             cm.clearCredentialState(ClearCredentialStateRequest())
         }
+    }
+
+    private fun Context.findActivity(): Activity? {
+        var cur: Context? = this
+        while (cur is ContextWrapper) {
+            if (cur is Activity) return cur
+            cur = cur.baseContext
+        }
+        return cur as? Activity
     }
 
     companion object {
@@ -146,9 +215,6 @@ class GoogleAuthManager(private val appContext: Context) {
             return bytes.joinToString("") { "%02x".format(it) }
         }
 
-        /**
-         * Extracts the stable `sub` claim from a Google OIDC JWT payload.
-         */
         fun extractJwtSubject(jwt: String): String {
             return runCatching {
                 val parts = jwt.split(".")

@@ -49,6 +49,8 @@ fun HybridModalContainer(
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.65f))
                 .clickable(onClick = onDismiss)
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(12.dp),
             contentAlignment = Alignment.BottomCenter
         ) {
@@ -62,8 +64,7 @@ fun HybridModalContainer(
                     .background(c.card)
                     .border(1.dp, c.bdr2, shape)
                     .clickable(enabled = false) {}
-                    .padding(15.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .padding(15.dp),
                 verticalArrangement = Arrangement.spacedBy(11.dp)
             ) {
                 Row(
@@ -84,7 +85,13 @@ fun HybridModalContainer(
                         Text("✕", color = c.sub, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-                content()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(11.dp),
+                    content = content
+                )
             }
         }
     }
@@ -456,6 +463,25 @@ fun AccountManagerDialog(
                 }
                 Spacer(Modifier.width(9.dp))
                 Text("Continue with Google", fontSize = 13.5.sp, fontWeight = FontWeight.Black)
+            }
+        }
+
+        if (ui.googleAuthError.isNotBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(c.red.copy(alpha = 0.12f))
+                    .border(1.dp, c.red.copy(alpha = 0.35f), RoundedCornerShape(9.dp))
+                    .padding(9.dp)
+            ) {
+                Text(
+                    ui.googleAuthError,
+                    color = c.ceilTxt,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 15.sp
+                )
             }
         }
 
