@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.DistanceRecord
+import androidx.health.connect.client.records.ExerciseRouteResult
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.WeightRecord
@@ -12,6 +13,7 @@ import androidx.health.connect.client.time.TimeRangeFilter
 import androidx.health.connect.client.units.Length
 import androidx.health.connect.client.units.Mass
 import com.hybridtracker.app.domain.VdotEngine
+import com.hybridtracker.app.model.GpsPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -26,7 +28,8 @@ data class HealthConnectRunSummary(
     val title: String,
     val distMi: Double,
     val durationStr: String,
-    val avgHr: String
+    val avgHr: String,
+    val routePoints: List<GpsPoint> = emptyList()
 )
 
 data class HealthConnectSyncPayload(
@@ -105,6 +108,21 @@ class HealthConnectManager(private val context: Context) {
                     val samples = hrRecs.flatMap { it.samples }.map { it.beatsPerMinute }
                     val avgHr = if (samples.isNotEmpty()) samples.average().roundToInt().toString() else ""
 
+                    val routePts = when (val routeRes = session.exerciseRouteResult) {
+                        is ExerciseRouteResult.Data -> IntervalsIcuClient.downsamplePoints(
+                            routeRes.exerciseRoute.route.map { loc ->
+                                GpsPoint(
+                                    lat = loc.latitude,
+                                    lon = loc.longitude,
+                                    ele = loc.altitude?.inMeters ?: 0.0,
+                                    ts = loc.time.toEpochMilli()
+                                )
+                            },
+                            150
+                        )
+                        else -> emptyList()
+                    }
+
                     val durSec = (session.endTime.epochSecond - session.startTime.epochSecond).toInt()
                     val iso = session.startTime.atZone(zone).toLocalDate().toString()
                     runs.add(
@@ -113,7 +131,8 @@ class HealthConnectManager(private val context: Context) {
                             title = session.title ?: "Health Connect Run",
                             distMi = distMi,
                             durationStr = if (durSec > 0) VdotEngine.fmtHMSSeconds(durSec) else "",
-                            avgHr = avgHr
+                            avgHr = avgHr,
+                            routePoints = routePts
                         )
                     )
                 }

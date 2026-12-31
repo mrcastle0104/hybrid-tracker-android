@@ -1,13 +1,13 @@
 package com.hybridtracker.app.data
 
 import com.hybridtracker.app.domain.VdotEngine
+import com.hybridtracker.app.model.GpsPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import okhttp3.Credentials
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
@@ -19,7 +19,8 @@ data class IntervalsRunActivity(
     val durationStr: String,
     val avgHr: String,
     val elevGainFt: String,
-    val surface: String
+    val surface: String,
+    val routePoints: List<GpsPoint> = emptyList()
 )
 
 sealed class IntervalsSyncResult {
@@ -92,21 +93,106 @@ class IntervalsIcuClient {
                         else -> "Road"
                     }
 
+                    val actId = o["id"]?.jsonPrimitive?.contentOrNull ?: "icu_${isoDate}_${distMi}"
+                    val streamTypes = o["stream_types"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+                    val mightHaveRoute = streamTypes.isEmpty() || streamTypes.contains("latlng")
+                    val routePts = if (mightHaveRoute && !actId.startsWith("icu_")) {
+                        fetchActivityRoute(actId, authHeader)
+                    } else {
+                        emptyList()
+                    }
+
                     IntervalsRunActivity(
-                        id = o["id"]?.jsonPrimitive?.contentOrNull ?: "icu_${isoDate}_${distMi}",
+                        id = actId,
                         isoDate = isoDate,
                         name = name,
                         distanceMi = distMi,
                         durationStr = durStr,
                         avgHr = hr,
                         elevGainFt = elevFt,
-                        surface = surface
+                        surface = surface,
+                        routePoints = routePts
                     )
                 }
                 IntervalsSyncResult.Success(runs)
             }
         } catch (e: Exception) {
             IntervalsSyncResult.Error("Sync error: ${e.message ?: "Network failure"}")
+        }
+    }
+
+    /**
+     * Fetches GPS lat/lon coordinates for an Intervals.icu activity via `/map`
+     * (with `/streams.json?types=latlng` fallback) and downsamples to ~150 points.
+     */
+    private fun fetchActivityRoute(activityId: String, authHeader: String): List<GpsPoint> {
+        val fromMap = runCatching {
+            val req = Request.Builder()
+                .url("https://intervals.icu/api/v1/activity/$activityId/map")
+                .header("Authorization", authHeader)
+                .header("Accept", "application/json")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching emptyList()
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return@runCatching emptyList()
+                val root = JsonStateCodec.json.parseToJsonElement(body).jsonObject
+                val latlngs = root["latlngs"]?.jsonArray ?: return@runCatching emptyList()
+                parseLatLngArray(latlngs)
+            }
+        }.getOrDefault(emptyList())
+
+        if (fromMap.size >= 2) return downsamplePoints(fromMap, 150)
+
+        val fromStreams = runCatching {
+            val req = Request.Builder()
+                .url("https://intervals.icu/api/v1/activity/$activityId/streams.json?types=latlng")
+                .header("Authorization", authHeader)
+                .header("Accept", "application/json")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching emptyList()
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return@runCatching emptyList()
+                val el = JsonStateCodec.json.parseToJsonElement(body)
+                val dataArr = when (el) {
+                    is JsonArray -> el.firstOrNull {
+                        it is JsonObject && it["type"]?.jsonPrimitive?.contentOrNull == "latlng"
+                    }?.jsonObject?.get("data")?.jsonArray
+                    is JsonObject -> el["latlng"]?.jsonObject?.get("data")?.jsonArray
+                        ?: el["latlng"]?.jsonArray
+                    else -> null
+                } ?: return@runCatching emptyList()
+                parseLatLngArray(dataArr)
+            }
+        }.getOrDefault(emptyList())
+
+        return downsamplePoints(fromStreams, 150)
+    }
+
+    companion object {
+        fun parseLatLngArray(arr: JsonArray): List<GpsPoint> {
+            return arr.mapNotNull { entry ->
+                val pair = entry as? JsonArray ?: return@mapNotNull null
+                if (pair.size < 2) return@mapNotNull null
+                val lat = pair[0].jsonPrimitive.doubleOrNull ?: return@mapNotNull null
+                val lon = pair[1].jsonPrimitive.doubleOrNull ?: return@mapNotNull null
+                if (lat == 0.0 && lon == 0.0) return@mapNotNull null
+                GpsPoint(lat = lat, lon = lon)
+            }
+        }
+
+        fun downsamplePoints(points: List<GpsPoint>, maxPoints: Int = 150): List<GpsPoint> {
+            if (points.size <= maxPoints) return points
+            val result = ArrayList<GpsPoint>(maxPoints)
+            val step = (points.size - 1).toDouble() / (maxPoints - 1).toDouble()
+            for (i in 0 until maxPoints) {
+                val idx = (i * step).roundToInt().coerceIn(0, points.lastIndex)
+                result.add(points[idx])
+            }
+            return result
         }
     }
 }

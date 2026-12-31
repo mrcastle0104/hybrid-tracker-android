@@ -1193,7 +1193,8 @@ class HybridTrackerViewModel(application: Application) : AndroidViewModel(applic
                                     actHr = act.avgHr.ifBlank { existing.actHr },
                                     actElev = act.elevGainFt.ifBlank { existing.actElev },
                                     actSurf = act.surface,
-                                    runNote = existing.runNote.ifBlank { "Synced from Intervals.icu: ${act.name}" }
+                                    runNote = existing.runNote.ifBlank { "Synced from Intervals.icu: ${act.name}" },
+                                    routePoints = act.routePoints.ifEmpty { existing.routePoints }
                                 )
                             } else {
                                 val extra = ExtraRunLog(
@@ -1204,7 +1205,8 @@ class HybridTrackerViewModel(application: Application) : AndroidViewModel(applic
                                     hr = act.avgHr,
                                     elevFt = act.elevGainFt,
                                     surface = act.surface,
-                                    source = "Intervals.icu"
+                                    source = "Intervals.icu",
+                                    routePoints = act.routePoints
                                 )
                                 val updatedExtras = existing.extraRuns.filterNot { it.id == act.id } + extra
                                 nextLogs[act.isoDate] = existing.copy(extraRuns = updatedExtras)
@@ -1258,7 +1260,8 @@ class HybridTrackerViewModel(application: Application) : AndroidViewModel(applic
                             runDone = true,
                             actDist = if (r.distMi > 0.0) String.format(Locale.US, "%.2f", r.distMi) else existing.actDist,
                             actTime = r.durationStr.ifBlank { existing.actTime },
-                            actHr = r.avgHr.ifBlank { existing.actHr }
+                            actHr = r.avgHr.ifBlank { existing.actHr },
+                            routePoints = r.routePoints.ifEmpty { existing.routePoints }
                         )
                     }
                     st.copy(weights = nextWeights, logs = nextLogs)

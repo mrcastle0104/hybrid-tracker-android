@@ -242,7 +242,18 @@ fun TodayScreen(
         // EXTRA RUNS (synced from Intervals.icu or unscheduled runs)
         if (log.extraRuns.isNotEmpty()) {
             log.extraRuns.forEach { extra ->
-                HybridCard(topAccentColor = c.grn) {
+                HybridCard(
+                    topAccentColor = c.grn,
+                    watermarkOverlay = if (extra.routePoints.size >= 2) {
+                        {
+                            GpsRouteWatermark(
+                                points = extra.routePoints,
+                                strokeColor = c.grn,
+                                modifier = Modifier.matchParentSize()
+                            )
+                        }
+                    } else null
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -413,7 +424,21 @@ private fun RunningSessionCard(
     val tm = ui.state.mode == "tm"
     val useRpe = ui.state.rpe || run.defRpe
 
-    HybridCard(topAccentColor = runCol) {
+    val routeDurMs = (1100f * ui.state.trans.mult).toInt().coerceAtLeast(10)
+
+    HybridCard(
+        topAccentColor = runCol,
+        watermarkOverlay = if (log.routePoints.size >= 2) {
+            {
+                GpsRouteWatermark(
+                    points = log.routePoints,
+                    strokeColor = runCol,
+                    animDurationMs = routeDurMs,
+                    modifier = Modifier.matchParentSize()
+                )
+            }
+        } else null
+    ) {
         // Header Row
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -557,18 +582,6 @@ private fun RunningSessionCard(
                     color = c.ceilTxt,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold
-                )
-            }
-        }
-
-        // Recorded GPS Route Canvas (if present)
-        if (log.routePoints.size >= 2) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("RECORDED GPS ROUTE (${log.routePoints.size} pts)", color = c.sub, fontSize = 10.sp, fontWeight = FontWeight.Black)
-                GpsRouteCanvas(
-                    points = log.routePoints,
-                    strokeColor = runCol,
-                    modifier = Modifier.fillMaxWidth().height(92.dp)
                 )
             }
         }

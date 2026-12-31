@@ -130,6 +130,7 @@ object JsonStateCodec {
                 idx to (mv.jsonPrimitive.booleanOrNull ?: false)
             }?.toMap() ?: emptyMap()
             val feelList = o["actFeel"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()
+            val routePts = parseRouteFromWebLog(o)
 
             DayLog(
                 runDone = o["runDone"]?.jsonPrimitive?.booleanOrNull ?: false,
@@ -144,7 +145,8 @@ object JsonStateCodec {
                 actFeel = feelList,
                 sets = setsMap,
                 swaps = swapsMap,
-                mob = mobMap
+                mob = mobMap,
+                routePoints = routePts
             )
         } ?: emptyMap()
 
@@ -244,6 +246,61 @@ object JsonStateCodec {
             items = items,
             ex = exList
         )
+    }
+
+    private fun parseRouteFromWebLog(o: JsonObject): List<GpsPoint> {
+        val arrayKeys = listOf("routePoints", "routePts", "latlngs", "route", "icuRoute")
+        for (k in arrayKeys) {
+            val el = o[k] ?: continue
+            if (el is JsonArray) {
+                val parsed = el.mapNotNull { item ->
+                    when (item) {
+                        is JsonArray -> {
+                            if (item.size >= 2) {
+                                val lat = item[0].jsonPrimitive.doubleOrNull
+                                val lon = item[1].jsonPrimitive.doubleOrNull
+                                if (lat != null && lon != null) GpsPoint(lat = lat, lon = lon) else null
+                            } else null
+                        }
+                        is JsonObject -> {
+                            val lat = item["lat"]?.jsonPrimitive?.doubleOrNull
+                            val lon = item["lon"]?.jsonPrimitive?.doubleOrNull
+                                ?: item["lng"]?.jsonPrimitive?.doubleOrNull
+                            if (lat != null && lon != null) {
+                                GpsPoint(
+                                    lat = lat,
+                                    lon = lon,
+                                    ele = item["ele"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                                    ts = item["ts"]?.jsonPrimitive?.longOrNull ?: 0L
+                                )
+                            } else null
+                        }
+                        else -> null
+                    }
+                }
+                if (parsed.size >= 2) return IntervalsIcuClient.downsamplePoints(parsed, 150)
+            } else if (el is JsonPrimitive && el.isString) {
+                val svgPts = parseSvgPathPoints(el.content)
+                if (svgPts.size >= 2) return IntervalsIcuClient.downsamplePoints(svgPts, 150)
+            }
+        }
+        val svgKeys = listOf("routeSvg", "actRoute", "routePath")
+        for (k in svgKeys) {
+            val raw = o[k]?.jsonPrimitive?.contentOrNull ?: continue
+            val svgPts = parseSvgPathPoints(raw)
+            if (svgPts.size >= 2) return IntervalsIcuClient.downsamplePoints(svgPts, 150)
+        }
+        return emptyList()
+    }
+
+    private fun parseSvgPathPoints(raw: String): List<GpsPoint> {
+        val pairRegex = Regex("""(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)""")
+        return pairRegex.findAll(raw).mapNotNull { m ->
+            val x = m.groupValues[1].toDoubleOrNull() ?: return@mapNotNull null
+            val y = m.groupValues[2].toDoubleOrNull() ?: return@mapNotNull null
+            // SVG Y grows downward; invert so north/up is preserved in GpsRouteWatermark
+            GpsPoint(lat = -y, lon = x)
+        }.toList()
     }
 
     fun ensureDefaults(state: UserAppState): UserAppState {

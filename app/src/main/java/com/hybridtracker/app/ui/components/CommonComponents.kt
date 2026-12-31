@@ -1,6 +1,8 @@
 package com.hybridtracker.app.ui.components
 
 import androidx.compose.animation.*
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -25,6 +27,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -46,12 +49,15 @@ import com.hybridtracker.app.viewmodel.AppUiState
 import com.hybridtracker.app.viewmodel.SyncStatus
 import com.hybridtracker.app.viewmodel.WeeklyRings
 import java.util.Locale
+import kotlin.math.cos
+import kotlin.math.min
 
 @Composable
 fun HybridCard(
     modifier: Modifier = Modifier,
     topAccentColor: Color? = null,
     contentPadding: Dp = 13.dp,
+    watermarkOverlay: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val c = LocalHybridColors.current
@@ -65,22 +71,27 @@ fun HybridCard(
         shape = shape,
         shadowElevation = if (c.isDark) 4.dp else 2.dp
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            if (topAccentColor != null) {
-                Box(
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                if (topAccentColor != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .background(topAccentColor)
+                    )
+                }
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(3.dp)
-                        .background(topAccentColor)
+                        .padding(contentPadding),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    content = content
                 )
             }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(contentPadding),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                content = content
-            )
+            if (watermarkOverlay != null) {
+                watermarkOverlay()
+            }
         }
     }
 }
@@ -455,6 +466,101 @@ fun GpsRouteCanvas(
         val endY = pad + (1f - ((points.last().lat - minLat) / latSpan).toFloat()) * h
         drawCircle(c.grn, radius = 4.5.dp.toPx(), center = Offset(startX, startY))
         drawCircle(c.red, radius = 4.5.dp.toPx(), center = Offset(endX, endY))
+    }
+}
+
+/**
+ * Full-card translucent GPS route watermark matching power-cardio-trainer.web.app's
+ * `.route-bg` / `@keyframes drawRoute` visual overlay across logged run cards.
+ */
+@Composable
+fun GpsRouteWatermark(
+    points: List<GpsPoint>,
+    strokeColor: Color,
+    modifier: Modifier = Modifier,
+    animDurationMs: Int = 1100
+) {
+    if (points.size < 2) return
+    val c = LocalHybridColors.current
+    val progress = remember(points) { Animatable(0f) }
+
+    LaunchedEffect(points) {
+        progress.snapTo(0f)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = animDurationMs.coerceAtLeast(10),
+                easing = FastOutSlowInEasing
+            )
+        )
+    }
+
+    Canvas(modifier = modifier) {
+        val meanLatRad = Math.toRadians(points.map { it.lat }.average())
+        val lonScale = cos(meanLatRad).coerceIn(0.25, 1.0)
+
+        val xs = points.map { it.lon * lonScale }
+        val ys = points.map { it.lat }
+        val minX = xs.min()
+        val maxX = xs.max()
+        val minY = ys.min()
+        val maxY = ys.max()
+        val spanX = (maxX - minX).takeIf { it > 1e-6 } ?: 1e-4
+        val spanY = (maxY - minY).takeIf { it > 1e-6 } ?: 1e-4
+
+        // Aspect-preserving fit inside card with generous breathing room
+        val padX = size.width * 0.10f
+        val padTop = size.height * 0.16f
+        val padBottom = size.height * 0.10f
+        val availW = (size.width - padX * 2f).coerceAtLeast(1f)
+        val availH = (size.height - padTop - padBottom).coerceAtLeast(1f)
+
+        val scale = min(availW / spanX.toFloat(), availH / spanY.toFloat())
+        val drawnW = spanX.toFloat() * scale
+        val drawnH = spanY.toFloat() * scale
+        val offsetX = padX + (availW - drawnW) / 2f
+        val offsetY = padTop + (availH - drawnH) / 2f
+
+        val fullPath = Path()
+        for (i in points.indices) {
+            val px = offsetX + (xs[i] - minX).toFloat() * scale
+            val py = offsetY + (maxY - ys[i]).toFloat() * scale
+            if (i == 0) fullPath.moveTo(px, py) else fullPath.lineTo(px, py)
+        }
+
+        val measure = PathMeasure()
+        measure.setPath(fullPath, false)
+        val drawPath = Path()
+        val segLen = measure.length * progress.value
+        if (segLen > 0f) {
+            measure.getSegment(0f, segLen, drawPath, true)
+        }
+
+        val glowAlpha = if (c.isDark) 0.11f else 0.09f
+        val lineAlpha = if (c.isDark) 0.25f else 0.22f
+
+        // Soft outer halo stroke
+        drawPath(
+            path = drawPath,
+            color = strokeColor.copy(alpha = glowAlpha),
+            style = Stroke(width = 14.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+        // Main crisp translucent watermark stroke
+        drawPath(
+            path = drawPath,
+            color = strokeColor.copy(alpha = lineAlpha),
+            style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+
+        // Subtle endpoint markers once path completes
+        if (progress.value > 0.92f) {
+            val startX = offsetX + (xs.first() - minX).toFloat() * scale
+            val startY = offsetY + (maxY - ys.first()).toFloat() * scale
+            val endX = offsetX + (xs.last() - minX).toFloat() * scale
+            val endY = offsetY + (maxY - ys.last()).toFloat() * scale
+            drawCircle(strokeColor.copy(alpha = lineAlpha * 1.25f), radius = 5.dp.toPx(), center = Offset(startX, startY))
+            drawCircle(strokeColor.copy(alpha = lineAlpha * 1.25f), radius = 5.dp.toPx(), center = Offset(endX, endY))
+        }
     }
 }
 
