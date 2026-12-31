@@ -2,6 +2,8 @@ package com.hybridtracker.app.data
 
 import android.content.Context
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "users")
@@ -12,7 +14,10 @@ data class UserEntity(
     val avatarColorHex: String,
     val passcode: String,
     val createdAt: Long,
-    val isActive: Boolean
+    val isActive: Boolean,
+    val authProvider: String = "LOCAL",
+    val googleSubject: String = "",
+    val photoUrl: String = ""
 )
 
 @Entity(tableName = "user_states")
@@ -32,6 +37,12 @@ interface HybridTrackerDao {
 
     @Query("SELECT * FROM users WHERE isActive = 1 LIMIT 1")
     suspend fun getActiveUser(): UserEntity?
+
+    @Query("SELECT * FROM users WHERE googleSubject = :sub LIMIT 1")
+    suspend fun findByGoogleSubject(sub: String): UserEntity?
+
+    @Query("SELECT * FROM users WHERE LOWER(email) = LOWER(:email) LIMIT 1")
+    suspend fun findByEmail(email: String): UserEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertUser(user: UserEntity)
@@ -54,7 +65,7 @@ interface HybridTrackerDao {
 
 @Database(
     entities = [UserEntity::class, UserStateEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -64,13 +75,25 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE users ADD COLUMN authProvider TEXT NOT NULL DEFAULT 'LOCAL'")
+                db.execSQL("ALTER TABLE users ADD COLUMN googleSubject TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE users ADD COLUMN photoUrl TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "hybrid_tracker_db"
-                ).fallbackToDestructiveMigration().build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .fallbackToDestructiveMigration()
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

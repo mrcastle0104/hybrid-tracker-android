@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -5,6 +7,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.google.devtools.ksp")
 }
+
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val googleWebClientId = (localProps.getProperty("GOOGLE_WEB_CLIENT_ID") ?: "").trim()
 
 android {
     namespace = "com.hybridtracker.app"
@@ -14,8 +22,10 @@ android {
         applicationId = "com.hybridtracker.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.0.2"
+
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -81,6 +91,11 @@ dependencies {
 
     // Networking (Intervals.icu + Firebase Auth/Firestore REST Cloud Sync)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // Google Single Sign-On (Android Credential Manager + Google Identity)
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 
     // Native GPS Location Tracking
     implementation("com.google.android.gms:play-services-location:21.3.0")

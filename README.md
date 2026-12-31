@@ -13,8 +13,9 @@ A full-fledged native Android app (**Kotlin + Jetpack Compose + Material 3 + Roo
 - **Coach & Data Analytics:** Runna-style VDOT race estimates (HM / 10K / 5K), tappable 14-week mileage load bar chart, pace zone tiles, running shoe mileage tracker (`REPLACE SOON` alert at ≥85%), 14-Week Bodyweight Trend chart (daily scatter + 7-day rolling avg + `TARGET -2.0/WK` rate), weekday + Sat/Sun weigh-ins, Weekly Readiness sliders, and copyable Weekly Coach Report.
 - **Dark & Light Themes + UI Customization:** Exact dark (`#0b0f19`) and light (`#f1f5f9`) palettes, Transition Speed presets & sliders with live preview, and Quick-Edit global labels.
 
-### Multi-User Memory, Custom Regimens & Native Android Upgrades
-- **Multi-User Athlete Accounts (Room SQLite):** Create multiple isolated profiles (with optional 4-digit PIN and custom avatar color). Each athlete has persistent local memory for their own regimens, logs, weigh-ins, shoes, and settings.
+### Multi-User Memory, Google SSO, Custom Regimens & Native Android Upgrades
+- **Google Single Sign-On (Android Credential Manager):** Tap **Continue with Google** in the profile switcher or Settings to sign in with any Google account on your phone. Automatically creates/switches to a Google-linked profile (with a `GOOGLE` badge) and auto-authenticates Firebase Firestore sync (`users/{uid}/hybridTracker/state`) if your Firebase config is set.
+- **Multi-User Athlete Accounts (Room SQLite):** Create multiple isolated profiles (Google SSO or local offline with optional 4-digit PIN and custom avatar color). Each athlete has persistent local memory for their own regimens, logs, weigh-ins, shoes, and settings.
 - **Custom Regimen / Plan Builder:** Create personalized 4–24 week training regimens (Half Marathon Hybrid, 10K Hybrid, 5K Speed, or Strength-First Hybrid) with custom race targets, start dates, base VDOT, and bodyweight goals, and switch regimens anytime.
 - **Background Rest Timer Foreground Service:** Persistent live countdown notification with `-15s`, `+15s`, and `Skip` actions, plus a 3-pulse 880 Hz audio chime and haptic pulse waveform on completion — even with the screen off.
 - **Live GPS Run Tracker Foreground Service:** Records live GPS coordinates, Haversine distance, pace, and elevation gain, draws the live route map on Canvas, and saves directly into the day's Post-Run Log with a route preview.
@@ -22,6 +23,14 @@ A full-fledged native Android app (**Kotlin + Jetpack Compose + Material 3 + Roo
 - **Intervals.icu Run Sync:** Pulls running activities from `https://intervals.icu/api/v1/athlete/0/activities` via Personal API Key into scheduled Post-Run Logs and Extra Run cards.
 - **JSON Backup & Restore (Android SAF):** Export/import JSON files or copy/paste JSON — 100% compatible with `power-cardio-trainer.web.app` `hybrid_tracker_v14_state` backups.
 - **Optional Firebase Cloud Sync:** Offline-first Firestore sync at `users/{uid}/hybridTracker/state` with `lastModified` Timestamp Overwrite Guard.
+
+## Google Single Sign-On (SSO) Setup
+
+1. Open your Google Cloud Console (**APIs & Services → Credentials**) or Firebase Console (**Project Settings → Your apps → Add Android app**).
+2. Register an **Android OAuth 2.0 Client** with:
+   - **Package name:** `com.hybridtracker.app`
+   - **Debug APK SHA-1:** `6E:19:A6:8A:02:EC:81:8A:8B:2C:AF:32:DA:07:1D:73:90:12:43:F8` *(also viewable & 1-tap copyable inside the app under **Accounts → Google SSO Setup** for any build)*
+3. Copy your **Web application OAuth 2.0 Client ID** (`*.apps.googleusercontent.com`) and paste it into **Accounts → Google SSO Setup → Google Web OAuth Client ID** (or set `GOOGLE_WEB_CLIENT_ID=...` in `local.properties` when building from source).
 
 ## Building from Source
 

@@ -1,6 +1,7 @@
 package com.hybridtracker.app.viewmodel
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.hybridtracker.app.HybridTrackerApp
@@ -51,7 +52,10 @@ data class AppUiState(
     val healthConnectAvailable: Boolean = false,
     val healthConnectGranted: Boolean = false,
     val isIntervalsSyncing: Boolean = false,
-    val isHealthSyncing: Boolean = false
+    val isHealthSyncing: Boolean = false,
+    val googleWebClientId: String = "",
+    val appSigningSha1: String = "",
+    val isGoogleSigningIn: Boolean = false
 ) {
     val activeRegimen: TrainingRegimen
         get() = state.regimens.firstOrNull { it.id == state.activeRegimenId }
@@ -165,6 +169,7 @@ class HybridTrackerViewModel(application: Application) : AndroidViewModel(applic
     private val intervalsClient = app.intervalsClient
     private val healthConnect = app.healthConnectManager
     private val firebaseClient = app.firebaseCloudSyncClient
+    private val googleAuth = app.googleAuthManager
 
     private val _ui = MutableStateFlow(AppUiState())
     val ui: StateFlow<AppUiState> = _ui.asStateFlow()
@@ -183,6 +188,8 @@ class HybridTrackerViewModel(application: Application) : AndroidViewModel(applic
         viewModelScope.launch {
             val hcAvail = healthConnect.isAvailable()
             val hcGranted = if (hcAvail) healthConnect.hasAllPermissions() else false
+            val webClientId = googleAuth.getWebClientId()
+            val signingSha1 = googleAuth.getAppSigningSha1()
 
             var allUsers = dao.getAllUsers()
             if (allUsers.isEmpty()) {
@@ -225,7 +232,9 @@ class HybridTrackerViewModel(application: Application) : AndroidViewModel(applic
                     SyncStatus.CLOUD_SYNCED
                 } else SyncStatus.LOCAL_SAVED,
                 healthConnectAvailable = hcAvail,
-                healthConnectGranted = hcGranted
+                healthConnectGranted = hcGranted,
+                googleWebClientId = webClientId,
+                appSigningSha1 = signingSha1
             )
         }
     }
@@ -1374,12 +1383,129 @@ class HybridTrackerViewModel(application: Application) : AndroidViewModel(applic
         _ui.value = _ui.value.copy(syncStatus = SyncStatus.LOCAL_SAVED, syncMessage = "")
     }
 
+    // ==================== GOOGLE SINGLE SIGN-ON (SSO) ====================
+
+    fun saveGoogleWebClientId(clientId: String) {
+        val clean = clientId.trim()
+        googleAuth.saveWebClientId(clean)
+        _ui.value = _ui.value.copy(googleWebClientId = clean)
+        if (clean.isNotBlank()) showToast("Google Web Client ID saved ✓")
+    }
+
+    fun signInWithGoogle(activityContext: Context, onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            _ui.value = _ui.value.copy(isGoogleSigningIn = true)
+            val currentFbCfg = _ui.value.state.firebase
+            val res = googleAuth.signInWithGoogle(activityContext, _ui.value.googleWebClientId)
+            res.onSuccess { info ->
+                // Find existing Google-linked or matching-email profile, or create a new isolated profile
+                val existing = dao.findByGoogleSubject(info.googleSubject)
+                    ?: dao.findByEmail(info.email)
+
+                val entity = if (existing != null) {
+                    existing.copy(
+                        displayName = info.displayName,
+                        email = info.email,
+                        authProvider = "GOOGLE",
+                        googleSubject = info.googleSubject,
+                        photoUrl = info.photoUrl,
+                        isActive = true
+                    )
+                } else {
+                    UserEntity(
+                        id = "g_${info.googleSubject.take(18)}",
+                        displayName = info.displayName,
+                        email = info.email,
+                        avatarColorHex = "#4285F4",
+                        passcode = "",
+                        createdAt = System.currentTimeMillis(),
+                        isActive = true,
+                        authProvider = "GOOGLE",
+                        googleSubject = info.googleSubject,
+                        photoUrl = info.photoUrl
+                    )
+                }
+
+                dao.upsertUser(entity)
+                dao.setActiveUser(entity.id)
+                var loaded = loadOrInitState(entity.id)
+
+                // Carry over Firebase project settings if the active profile already configured them
+                if (loaded.firebase.apiKey.isBlank() && currentFbCfg.apiKey.isNotBlank()) {
+                    loaded = loaded.copy(
+                        firebase = loaded.firebase.copy(
+                            apiKey = currentFbCfg.apiKey,
+                            projectId = currentFbCfg.projectId
+                        )
+                    )
+                }
+
+                val allUsers = dao.getAllUsers().map { it.toProfile() }
+                val plan = rebuildPlanFromState(loaded)
+                val fixed = recalcShoesOnState(loaded, plan)
+
+                _ui.value = _ui.value.copy(
+                    isGoogleSigningIn = false,
+                    users = allUsers,
+                    activeUser = entity.toProfile(),
+                    state = fixed,
+                    plan = plan,
+                    syncStatus = if (fixed.firebase.enabled && fixed.firebase.idToken.isNotBlank()) {
+                        SyncStatus.CLOUD_SYNCED
+                    } else SyncStatus.LOCAL_SAVED
+                )
+                showToast("Signed in with Google as ${info.displayName} ✓")
+                onComplete()
+
+                // Auto-exchange Google ID Token into Firebase Auth + Firestore Cloud Sync if configured
+                val fbCfg = fixed.firebase
+                if (fbCfg.apiKey.isNotBlank() && fbCfg.projectId.isNotBlank()) {
+                    _ui.value = _ui.value.copy(syncStatus = SyncStatus.SYNCING, syncMessage = "")
+                    val fbRes = firebaseClient.signInWithGoogleIdToken(fbCfg.apiKey, info.idToken)
+                    fbRes.onSuccess { auth ->
+                        val updatedCfg = fbCfg.copy(
+                            email = auth.email.ifBlank { info.email },
+                            uid = auth.uid,
+                            idToken = auth.idToken,
+                            refreshToken = auth.refreshToken,
+                            enabled = true
+                        )
+                        mutateState { st -> st.copy(firebase = updatedCfg) }
+                        pullAndReconcileCloud(updatedCfg)
+                    }.onFailure { err ->
+                        _ui.value = _ui.value.copy(
+                            syncStatus = SyncStatus.ERROR,
+                            syncMessage = err.message ?: "Firebase Google sync failed"
+                        )
+                    }
+                }
+            }.onFailure { err ->
+                _ui.value = _ui.value.copy(isGoogleSigningIn = false)
+                showToast(err.message ?: "Google Sign-In failed")
+            }
+        }
+    }
+
+    fun signOutGoogle(context: Context) {
+        viewModelScope.launch {
+            googleAuth.clearCredentialState(context)
+            if (_ui.value.state.firebase.enabled) {
+                signOutFirebase()
+            } else {
+                showToast("Google credential cleared (local profile kept)")
+            }
+        }
+    }
+
     private fun UserEntity.toProfile() = UserProfile(
         id = id,
         displayName = displayName,
         email = email,
         avatarColorHex = avatarColorHex,
         passcode = passcode,
-        createdAt = createdAt
+        createdAt = createdAt,
+        authProvider = authProvider,
+        googleSubject = googleSubject,
+        photoUrl = photoUrl
     )
 }

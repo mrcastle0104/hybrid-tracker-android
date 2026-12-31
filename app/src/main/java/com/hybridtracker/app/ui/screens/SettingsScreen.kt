@@ -30,6 +30,7 @@ fun SettingsScreen(
     ui: AppUiState,
     vm: HybridTrackerViewModel,
     onOpenAccountManager: () -> Unit,
+    onGoogleSignIn: () -> Unit,
     onOpenCustomRegimen: () -> Unit,
     onRequestHealthPermissions: () -> Unit,
     onQuickEdit: (String) -> Unit
@@ -46,21 +47,21 @@ fun SettingsScreen(
                 QuickEditPen(ui.state.qeMode) { onQuickEdit("settingsTitle") }
             }
             Text(
-                "Manage athlete profiles, custom plans, Health Connect, Intervals.icu, Cloud Sync, motion speeds, and labels.",
+                "Manage athlete profiles, Google SSO, custom plans, Health Connect, Intervals.icu, Cloud Sync, motion speeds, and labels.",
                 color = c.sub,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
             )
         }
 
-        // 1. Multi-User Accounts & Persistent Memory Card
+        // 1. Multi-User Accounts & Google SSO Card
         HybridCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Athlete Profiles & Regimens", color = c.txt, fontSize = 15.5.sp, fontWeight = FontWeight.Black)
+                Text("Athlete Profiles & Google SSO", color = c.txt, fontSize = 15.5.sp, fontWeight = FontWeight.Black)
                 StatusPill("${ui.users.size} PROFILE${if (ui.users.size > 1) "S" else ""}", c.indL)
             }
             ui.activeUser?.let { u ->
@@ -82,7 +83,10 @@ fun SettingsScreen(
                         Text(u.displayName.take(1).uppercase(Locale.US), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black)
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(u.displayName, color = c.txt, fontSize = 13.5.sp, fontWeight = FontWeight.Black)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(u.displayName, color = c.txt, fontSize = 13.5.sp, fontWeight = FontWeight.Black)
+                            if (u.isGoogleLinked) StatusPill("GOOGLE", Color(0xFF4285F4))
+                        }
                         Text(
                             if (u.email.isNotBlank()) u.email else "Isolated Room persistent storage · ${ui.state.regimens.size} plan(s)",
                             color = c.sub,
@@ -92,6 +96,34 @@ fun SettingsScreen(
                     }
                 }
             }
+            // Continue with Google SSO quick button
+            Button(
+                onClick = onGoogleSignIn,
+                enabled = !ui.isGoogleSigningIn,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White,
+                    contentColor = Color(0xFF0F172A)
+                ),
+                border = androidx.compose.foundation.BorderStroke(1.dp, c.bdr2),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().height(40.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF4285F4)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("G", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (ui.isGoogleSigningIn) "Signing in with Google…" else "Continue with Google",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Black
+                )
+            }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = onOpenAccountManager,
@@ -99,7 +131,7 @@ fun SettingsScreen(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.weight(1f).height(38.dp)
                 ) {
-                    Text("Switch / Add Profile", fontSize = 12.sp, fontWeight = FontWeight.Black)
+                    Text("Switch / Setup SSO", fontSize = 12.sp, fontWeight = FontWeight.Black)
                 }
                 OutlinedButton(
                     onClick = onOpenCustomRegimen,

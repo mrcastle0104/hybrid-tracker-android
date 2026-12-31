@@ -77,6 +77,49 @@ class FirebaseCloudSyncClient {
         }
     }
 
+    /**
+     * Exchanges a Google OIDC ID Token from Android Credential Manager for a Firebase Auth session
+     * so users signed in with Google SSO sync directly to `users/{uid}/hybridTracker/state`.
+     */
+    suspend fun signInWithGoogleIdToken(
+        apiKey: String,
+        googleIdToken: String
+    ): Result<CloudAuthResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=${apiKey.trim()}"
+            val encodedToken = java.net.URLEncoder.encode(googleIdToken, "UTF-8")
+            val payload = buildJsonObject {
+                put("postBody", "id_token=$encodedToken&providerId=google.com")
+                put("requestUri", "http://localhost")
+                put("returnIdpCredential", true)
+                put("returnSecureToken", true)
+            }.toString()
+
+            val req = Request.Builder()
+                .url(url)
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+
+            client.newCall(req).execute().use { resp ->
+                val txt = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    val errMsg = runCatching {
+                        JsonStateCodec.json.parseToJsonElement(txt)
+                            .jsonObject["error"]?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull
+                    }.getOrNull() ?: "HTTP ${resp.code}"
+                    error("Firebase Google Auth failed: $errMsg")
+                }
+                val o = JsonStateCodec.json.parseToJsonElement(txt).jsonObject
+                CloudAuthResult(
+                    uid = o["localId"]!!.jsonPrimitive.content,
+                    email = o["email"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    idToken = o["idToken"]!!.jsonPrimitive.content,
+                    refreshToken = o["refreshToken"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                )
+            }
+        }
+    }
+
     suspend fun pullState(config: FirebaseSyncConfig): Result<CloudStateSnapshot?> =
         withContext(Dispatchers.IO) {
             runCatching {

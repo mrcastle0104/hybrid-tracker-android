@@ -222,8 +222,13 @@ data class UserProfile(
     val email: String = "",
     val avatarColorHex: String = "#4f46e5",
     val passcode: String = "",
-    val createdAt: Long = System.currentTimeMillis()
-)
+    val createdAt: Long = System.currentTimeMillis(),
+    val authProvider: String = "LOCAL",
+    val googleSubject: String = "",
+    val photoUrl: String = ""
+) {
+    val isGoogleLinked: Boolean get() = authProvider == "GOOGLE"
+}
 
 @Serializable
 data class UserAppState(

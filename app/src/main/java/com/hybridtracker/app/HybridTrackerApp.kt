@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.os.Build
 import com.hybridtracker.app.data.AppDatabase
 import com.hybridtracker.app.data.FirebaseCloudSyncClient
+import com.hybridtracker.app.data.GoogleAuthManager
 import com.hybridtracker.app.data.HealthConnectManager
 import com.hybridtracker.app.data.IntervalsIcuClient
 
@@ -19,6 +20,8 @@ class HybridTrackerApp : Application() {
         private set
     lateinit var firebaseCloudSyncClient: FirebaseCloudSyncClient
         private set
+    lateinit var googleAuthManager: GoogleAuthManager
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -26,6 +29,7 @@ class HybridTrackerApp : Application() {
         intervalsClient = IntervalsIcuClient()
         healthConnectManager = HealthConnectManager(this)
         firebaseCloudSyncClient = FirebaseCloudSyncClient()
+        googleAuthManager = GoogleAuthManager(this)
         createNotificationChannels()
     }
 

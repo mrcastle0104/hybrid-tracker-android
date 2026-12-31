@@ -395,6 +395,10 @@ private fun GpsMetricTile(label: String, value: String, color: Color, modifier: 
 @Composable
 fun AccountManagerDialog(
     ui: AppUiState,
+    onGoogleSignIn: () -> Unit,
+    onGoogleSignOut: () -> Unit,
+    onSaveGoogleWebClientId: (String) -> Unit,
+    onCopyText: (String, String, String) -> Unit,
     onSwitchUser: (String, String) -> Boolean,
     onCreateUser: (String, String, String, String) -> Unit,
     onDeleteUser: (String) -> Unit,
@@ -409,14 +413,134 @@ fun AccountManagerDialog(
     var chosenColor by remember { mutableStateOf(avatarColors.first()) }
     var pinPromptUser by remember { mutableStateOf<UserProfile?>(null) }
     var pinAttempt by remember { mutableStateOf("") }
+    var clientIdInput by remember(ui.googleWebClientId) { mutableStateOf(ui.googleWebClientId) }
+    val ssoReady = ui.googleWebClientId.endsWith(".apps.googleusercontent.com")
 
     HybridModalContainer(title = "Athlete Accounts & Profiles", onDismiss = onDismiss) {
         Text(
-            "Each athlete profile maintains its own persistent training regimens, run logs, strength sets, weigh-ins, shoes, and sync settings.",
+            "Sign in with Google SSO or create local athlete profiles. Each profile has its own persistent regimens, run logs, strength sets, weigh-ins, and shoes.",
             color = c.sub,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium
         )
+
+        // Google Single Sign-On Primary Action Button
+        Button(
+            onClick = onGoogleSignIn,
+            enabled = !ui.isGoogleSigningIn,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color.White,
+                contentColor = Color(0xFF0F172A)
+            ),
+            border = BorderStroke(1.dp, c.bdr2),
+            shape = RoundedCornerShape(11.dp),
+            modifier = Modifier.fillMaxWidth().height(44.dp)
+        ) {
+            if (ui.isGoogleSigningIn) {
+                CircularProgressIndicator(
+                    color = Color(0xFF4285F4),
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Signing in with Google…", fontSize = 13.sp, fontWeight = FontWeight.Black)
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF4285F4)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("G", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Black)
+                }
+                Spacer(Modifier.width(9.dp))
+                Text("Continue with Google", fontSize = 13.5.sp, fontWeight = FontWeight.Black)
+            }
+        }
+
+        // Collapsible Google SSO Setup (Web Client ID + Live SHA-1)
+        SmoothAccordion(
+            initiallyExpanded = !ssoReady,
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text("Google SSO Setup", color = c.txt, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                    StatusPill(
+                        if (ssoReady) "READY" else "SETUP NEEDED",
+                        if (ssoReady) c.grn else c.amb
+                    )
+                }
+            }
+        ) {
+            Text(
+                "Register an Android OAuth client in Google Cloud / Firebase Console using the package name and SHA-1 below, then paste your Web OAuth 2.0 Client ID.",
+                color = c.sub,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(c.card)
+                    .border(1.dp, c.bdr, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("PACKAGE NAME", color = c.mut, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                    Text("com.hybridtracker.app", color = c.txt, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                }
+                SmallActionChip("Copy", c.card2, c.indL, c.bdr2) {
+                    onCopyText("Package Name", "com.hybridtracker.app", "Package name copied ✓")
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(c.card)
+                    .border(1.dp, c.bdr, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
+                    Text("APP SIGNING SHA-1", color = c.mut, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                    Text(
+                        ui.appSigningSha1.ifBlank { "Loading..." },
+                        color = c.txt,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                SmallActionChip("Copy", c.card2, c.indL, c.bdr2) {
+                    onCopyText("App SHA-1", ui.appSigningSha1, "SHA-1 fingerprint copied ✓")
+                }
+            }
+            ModalField("Google Web OAuth Client ID") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CompactInput(
+                        value = clientIdInput,
+                        onValueChange = { clientIdInput = it },
+                        placeholder = "123456-abc.apps.googleusercontent.com",
+                        modifier = Modifier.weight(1f),
+                        minHeight = 34.dp
+                    )
+                    SmallActionChip("Save", c.ind, Color.White, c.indL) {
+                        onSaveGoogleWebClientId(clientIdInput)
+                    }
+                }
+            }
+        }
 
         if (pinPromptUser != null) {
             val target = pinPromptUser!!
@@ -484,14 +608,18 @@ fun AccountManagerDialog(
                     Text(user.displayName.take(1).uppercase(Locale.US), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Black)
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(user.displayName, color = c.txt, fontSize = 13.sp, fontWeight = FontWeight.Black)
                         if (isActive) StatusPill("ACTIVE", c.grn)
+                        if (user.isGoogleLinked) StatusPill("GOOGLE", Color(0xFF4285F4))
                         if (user.passcode.isNotBlank()) StatusPill("PIN", c.amb)
                     }
                     if (user.email.isNotBlank()) {
                         Text(user.email, color = c.sub, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                     }
+                }
+                if (isActive && user.isGoogleLinked) {
+                    SmallActionChip("Sign Out", c.card, c.sub, c.bdr2, onGoogleSignOut)
                 }
                 if (ui.users.size > 1) {
                     SmallActionChip("✕", c.red.copy(alpha = 0.14f), c.red, c.red.copy(alpha = 0.35f)) {
@@ -502,13 +630,13 @@ fun AccountManagerDialog(
         }
 
         if (!showCreate) {
-            Button(
+            OutlinedButton(
                 onClick = { showCreate = true },
-                colors = ButtonDefaults.buttonColors(containerColor = c.ind),
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth().height(40.dp)
+                border = BorderStroke(1.dp, c.bdr2),
+                modifier = Modifier.fillMaxWidth().height(38.dp)
             ) {
-                Text("+ Create New Athlete Profile", fontSize = 12.5.sp, fontWeight = FontWeight.Black)
+                Text("+ Create Local Offline Profile", color = c.txt, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
             }
         } else {
             Column(
