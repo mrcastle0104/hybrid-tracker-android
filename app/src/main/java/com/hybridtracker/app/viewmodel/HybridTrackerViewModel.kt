@@ -889,7 +889,7 @@ class HybridTrackerViewModel(application: Application) : AndroidViewModel(applic
             id = if (editIdx in list.indices) list[editIdx].id else "cx_${System.currentTimeMillis().toString(36)}",
             name = cleanName,
             role = role.trim().ifBlank { "Hypertrophy" },
-            sets = sets.coerceIn(1, 8),
+            sets = sets.coerceIn(1, 12),
             reps = reps.trim().ifBlank { "10-12" },
             rpe = "8",
             rest = rest.coerceAtLeast(30),
@@ -902,6 +902,70 @@ class HybridTrackerViewModel(application: Application) : AndroidViewModel(applic
             val curOv = ovr[d.iso] ?: DayOverride()
             ovr[d.iso] = curOv.copy(hasLiftOverride = true, lift = lift.copy(ex = list))
             st.copy(ovr = ovr)
+        }
+    }
+
+    fun addSetToExercise(exIdx: Int) {
+        val d = _ui.value.getCurDay()
+        val lift = d.lift ?: return
+        if (lift.mob || exIdx !in lift.ex.indices) return
+        val ex = lift.ex[exIdx]
+        if (ex.sets >= 12) {
+            showToast("Max 12 sets per exercise")
+            return
+        }
+        val newSetIdx = ex.sets
+        val updatedEx = ex.copy(sets = ex.sets + 1)
+        val list = lift.ex.toMutableList().apply { this[exIdx] = updatedEx }
+        val log = _ui.value.getDayLog(d.iso)
+
+        mutateState(toast = "Set ${newSetIdx + 1} added") { st ->
+            val ovr = st.ovr.toMutableMap()
+            val curOv = ovr[d.iso] ?: DayOverride()
+            ovr[d.iso] = curOv.copy(hasLiftOverride = true, lift = lift.copy(ex = list))
+
+            val nextLogs = st.logs.toMutableMap()
+            val nextSets = log.sets.toMutableMap()
+            val newKey = "${ex.id}_$newSetIdx"
+            val existing = nextSets[newKey]
+            if (existing == null || existing.lbs.isBlank()) {
+                val prefillLbs = when {
+                    ex.bo -> {
+                        val top = nextSets["${ex.id}_0"]?.lbs?.toDoubleOrNull()
+                        if (top != null && top > 0.0) (((top * 0.85) / 5.0).roundToInt() * 5).toString() else ""
+                    }
+                    else -> nextSets["${ex.id}_${newSetIdx - 1}"]?.lbs.orEmpty()
+                }
+                if (prefillLbs.isNotBlank()) {
+                    nextSets[newKey] = (existing ?: SetLog()).copy(lbs = prefillLbs)
+                }
+            }
+            nextLogs[d.iso] = log.copy(sets = nextSets)
+            st.copy(ovr = ovr, logs = nextLogs)
+        }
+    }
+
+    fun removeLastSetFromExercise(exIdx: Int) {
+        val d = _ui.value.getCurDay()
+        val lift = d.lift ?: return
+        if (lift.mob || exIdx !in lift.ex.indices) return
+        val ex = lift.ex[exIdx]
+        if (ex.sets <= 1) return
+        val removedIdx = ex.sets - 1
+        val updatedEx = ex.copy(sets = ex.sets - 1)
+        val list = lift.ex.toMutableList().apply { this[exIdx] = updatedEx }
+        val log = _ui.value.getDayLog(d.iso)
+
+        mutateState(toast = "Removed set ${removedIdx + 1}") { st ->
+            val ovr = st.ovr.toMutableMap()
+            val curOv = ovr[d.iso] ?: DayOverride()
+            ovr[d.iso] = curOv.copy(hasLiftOverride = true, lift = lift.copy(ex = list))
+
+            val nextLogs = st.logs.toMutableMap()
+            val nextSets = log.sets.toMutableMap()
+            nextSets.remove("${ex.id}_$removedIdx")
+            nextLogs[d.iso] = log.copy(sets = nextSets)
+            st.copy(ovr = ovr, logs = nextLogs)
         }
     }
 

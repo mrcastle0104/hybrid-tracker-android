@@ -1442,68 +1442,126 @@ private fun StrengthSessionCard(
                         Text("✓", color = c.sub, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.width(34.dp), textAlign = TextAlign.Center)
                     }
 
-                    // Set Rows
-                    for (s in 0 until ex.sets) {
-                        val st = log.sets["${ex.id}_$s"] ?: SetLog()
-                        val ghost = ui.getPrevWeekGhost(day.w, day.di, ex.id, s)
-                        val setLbl = when {
-                            ex.bo && s == 0 -> "Top"
-                            ex.bo -> "-15%"
-                            else -> "S${s + 1}"
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Text(
-                                setLbl,
-                                color = if (ex.bo && s == 0) c.amb else c.sub,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Black,
-                                modifier = Modifier.width(32.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    // Set Rows + Quick Add/Remove Set Controls
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateContentSize(tween(accMs, easing = HybridEase)),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        for (s in 0 until ex.sets) {
+                            val st = log.sets["${ex.id}_$s"] ?: SetLog()
+                            val ghost = ui.getPrevWeekGhost(day.w, day.di, ex.id, s)
+                            val setLbl = when {
+                                ex.bo && s == 0 -> "Top"
+                                ex.bo -> "-15%"
+                                else -> "S${s + 1}"
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(
+                                    setLbl,
+                                    color = if (ex.bo && s == 0) c.amb else c.sub,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.width(32.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    CompactInput(
+                                        value = st.lbs,
+                                        onValueChange = { vm.updateSetField(ex, s, lbs = it) },
+                                        placeholder = "lbs",
+                                        keyboardType = KeyboardType.Decimal,
+                                        textAlign = TextAlign.Center,
+                                        minHeight = 32.dp
+                                    )
+                                    if (ghost.isNotBlank()) {
+                                        Text(ghost, color = c.mut, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
                                 CompactInput(
-                                    value = st.lbs,
-                                    onValueChange = { vm.updateSetField(ex, s, lbs = it) },
-                                    placeholder = "lbs",
-                                    keyboardType = KeyboardType.Decimal,
+                                    value = st.reps,
+                                    onValueChange = { vm.updateSetField(ex, s, reps = it) },
+                                    placeholder = ex.reps,
+                                    keyboardType = KeyboardType.Number,
                                     textAlign = TextAlign.Center,
+                                    modifier = Modifier.weight(0.85f),
                                     minHeight = 32.dp
                                 )
-                                if (ghost.isNotBlank()) {
-                                    Text(ghost, color = c.mut, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                Box(
+                                    modifier = Modifier
+                                        .width(60.dp)
+                                        .height(30.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(c.card)
+                                        .border(1.dp, c.bdr, RoundedCornerShape(7.dp))
+                                        .pressScale(0.92f) { vm.startRestTimer(ex.rest) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("⏱ ${ex.rest}s", color = c.indL, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                                 }
+                                AnimatedCheckBadge(
+                                    checked = st.done,
+                                    size = 30.dp,
+                                    cornerRadius = 8.dp,
+                                    uncheckedBg = c.card,
+                                    onClick = { vm.toggleSetDone(ex, s) }
+                                )
                             }
-                            CompactInput(
-                                value = st.reps,
-                                onValueChange = { vm.updateSetField(ex, s, reps = it) },
-                                placeholder = ex.reps,
-                                keyboardType = KeyboardType.Number,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.weight(0.85f),
-                                minHeight = 32.dp
-                            )
+                        }
+
+                        // Quick "+ Add Set" / "− Set" footer row
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val canAdd = ex.sets < 12
                             Box(
                                 modifier = Modifier
-                                    .width(60.dp)
-                                    .height(30.dp)
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .background(c.card)
-                                    .border(1.dp, c.bdr, RoundedCornerShape(7.dp))
-                                    .pressScale(0.92f) { vm.startRestTimer(ex.rest) },
+                                    .weight(1f)
+                                    .height(32.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (canAdd) c.ind.copy(alpha = 0.14f) else c.card)
+                                    .border(1.dp, if (canAdd) c.indL.copy(alpha = 0.45f) else c.bdr, RoundedCornerShape(8.dp))
+                                    .pressScale(0.96f, enabled = canAdd) { vm.addSetToExercise(eIdx) },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("⏱ ${ex.rest}s", color = c.indL, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(
+                                    "+ Add Set",
+                                    color = if (canAdd) c.indL else c.mut,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
                             }
-                            AnimatedCheckBadge(
-                                checked = st.done,
-                                size = 30.dp,
-                                cornerRadius = 8.dp,
-                                uncheckedBg = c.card,
-                                onClick = { vm.toggleSetDone(ex, s) }
-                            )
+                            AnimatedVisibility(
+                                visible = ex.sets > 1,
+                                enter = scaleIn(initialScale = 0.85f, animationSpec = tween(180, easing = HybridEase)) + fadeIn(tween(180)),
+                                exit = scaleOut(targetScale = 0.85f, animationSpec = tween(140)) + fadeOut(tween(140))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .height(32.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(c.card)
+                                        .border(1.dp, c.bdr, RoundedCornerShape(8.dp))
+                                        .pressScale(0.94f) { vm.removeLastSetFromExercise(eIdx) }
+                                        .padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        "− Set",
+                                        color = c.sub,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            }
                         }
                     }
                 }
