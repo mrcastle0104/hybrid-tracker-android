@@ -68,7 +68,10 @@ fun HybridModalContainer(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
         Box(
             modifier = Modifier
@@ -79,10 +82,10 @@ fun HybridModalContainer(
                     indication = null,
                     onClick = onDismiss
                 )
-                .navigationBarsPadding()
+                .systemBarsPadding()
                 .imePadding()
-                .padding(12.dp),
-            contentAlignment = Alignment.BottomCenter
+                .padding(horizontal = 14.dp, vertical = 20.dp),
+            contentAlignment = Alignment.Center
         ) {
             val shape = RoundedCornerShape(16.dp)
             val p = enterProg.value
@@ -90,7 +93,6 @@ fun HybridModalContainer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 500.dp)
-                    .heightIn(max = 680.dp)
                     .graphicsLayer {
                         alpha = p
                         translationY = slidePx * (1f - p)
@@ -126,6 +128,7 @@ fun HybridModalContainer(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(11.dp),
                     content = content
