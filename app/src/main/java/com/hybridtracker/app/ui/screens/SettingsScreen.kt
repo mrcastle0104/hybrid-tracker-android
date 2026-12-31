@@ -143,7 +143,7 @@ fun SettingsScreen(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.weight(1f).height(38.dp)
                 ) {
-                    Text("Switch / Setup SSO", fontSize = 12.sp, fontWeight = FontWeight.Black)
+                    Text("Manage Profiles", fontSize = 12.sp, fontWeight = FontWeight.Black)
                 }
                 OutlinedButton(
                     onClick = onOpenCustomRegimen,

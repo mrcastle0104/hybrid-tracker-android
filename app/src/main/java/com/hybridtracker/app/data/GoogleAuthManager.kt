@@ -45,8 +45,7 @@ class GoogleAuthManager(private val appContext: Context) {
     }
 
     /**
-     * Reads the live SHA-1 fingerprint of the currently installed APK's signing certificate
-     * so users can copy it directly into Google Cloud / Firebase Console.
+     * Reads the live SHA-1 fingerprint of the currently installed APK's signing certificate.
      */
     fun getAppSigningSha1(): String {
         return runCatching {
@@ -68,21 +67,17 @@ class GoogleAuthManager(private val appContext: Context) {
     }
 
     suspend fun signInWithGoogle(context: Context, explicitClientId: String? = null): Result<GoogleAccountInfo> {
-        val clientId = (explicitClientId ?: getWebClientId())
+        val clientId = (explicitClientId?.takeIf { it.isNotBlank() } ?: getWebClientId())
             .trim()
             .replace("\n", "")
             .replace(" ", "")
-        if (clientId.isBlank() || !clientId.endsWith(".apps.googleusercontent.com")) {
-            return Result.failure(
-                IllegalStateException(
-                    "Enter your Google Web OAuth Client ID (*.apps.googleusercontent.com) in Google SSO Setup first."
-                )
-            )
+        if (clientId.isBlank()) {
+            return Result.failure(IllegalStateException("Google Sign-In is not configured in this build."))
         }
 
         // Credential Manager requires the real Activity context (not a Compose ContextThemeWrapper)
         val activity = context.findActivity()
-            ?: return Result.failure(IllegalStateException("Could not resolve Activity context for Google Sign-In."))
+            ?: return Result.failure(IllegalStateException("Unable to open Google Sign-In right now. Please try again."))
 
         val credentialManager = CredentialManager.create(activity)
         val nonce = sha256Hex(UUID.randomUUID().toString())
@@ -154,7 +149,6 @@ class GoogleAuthManager(private val appContext: Context) {
 
     private fun isTrueUserDismissal(err: GetCredentialCancellationException): Boolean {
         val raw = err.errorMessage?.toString().orEmpty()
-        // Play Services attaches error codes like [28444] or "Developer console" when it's a config error, not user tap-away
         if (raw.contains("28444") ||
             raw.contains("Developer", ignoreCase = true) ||
             raw.contains("console", ignoreCase = true) ||
@@ -169,24 +163,20 @@ class GoogleAuthManager(private val appContext: Context) {
     }
 
     private fun formatCredentialError(err: Throwable?): String {
-        if (err == null) return "Google Sign-In failed (unknown error)"
+        if (err == null) return "Google Sign-In failed. Please try again."
         val raw = when (err) {
             is GetCredentialException -> err.errorMessage?.toString()?.takeIf { it.isNotBlank() } ?: err.message.orEmpty()
             else -> err.message.orEmpty()
         }
-        val typeTag = err::class.java.simpleName
-
         return when {
-            raw.contains("28444") || raw.contains("Developer console", ignoreCase = true) || raw.contains("10:") ->
-                "OAuth config mismatch ($raw). Verify: (1) You pasted the WEB Client ID (not Android Client ID), (2) Both Android & Web OAuth clients are in the same GCP/Firebase project, (3) SHA-1 matches this app, and (4) Your Gmail is listed under OAuth Audience → Test users."
+            err is GetCredentialCancellationException && isTrueUserDismissal(err) ->
+                "Google Sign-In cancelled"
             err is NoCredentialException ->
-                "No Google credential available ($raw). Make sure you are signed into a Google account on this phone and that package '${appContext.packageName}' + SHA-1 are registered in your project."
-            err is GetCredentialCancellationException && raw.isNotBlank() ->
-                "Google Sign-In cancelled ($raw). If you didn't dismiss the sheet, check that you pasted the WEB Client ID (not Android Client ID) and added your Gmail under OAuth Test users."
-            err is GetCredentialCancellationException ->
-                "Google Sign-In cancelled ($typeTag). If no Google account picker appeared, double-check you pasted the WEB Client ID (not Android Client ID), wait 2–3 min for SHA-1 propagation, and ensure your Gmail is a Test user on the OAuth consent screen."
+                "No Google account found on this device. Add a Google account in Android Settings and try again."
+            raw.contains("16:") || raw.contains("reauth", ignoreCase = true) ->
+                "Google Sign-In couldn't verify this account. Check your internet connection or try again in a moment."
             else ->
-                "Google Sign-In failed ($typeTag): ${raw.ifBlank { "Unknown error" }}"
+                "Google Sign-In failed. Please try again." + if (raw.isNotBlank()) " ($raw)" else ""
         }
     }
 

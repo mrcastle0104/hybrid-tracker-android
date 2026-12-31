@@ -292,14 +292,7 @@ private fun HybridTrackerRoot(
                             ui = ui,
                             vm = vm,
                             onOpenAccountManager = { showAccountModal = true },
-                            onGoogleSignIn = {
-                                if (ui.googleWebClientId.endsWith(".apps.googleusercontent.com")) {
-                                    vm.signInWithGoogle(context)
-                                } else {
-                                    showAccountModal = true
-                                    vm.showToast("Paste your Google Web Client ID to enable SSO")
-                                }
-                            },
+                            onGoogleSignIn = { vm.signInWithGoogle(context) },
                             onOpenCustomRegimen = { showCustomRegimenModal = true },
                             onRequestHealthPermissions = {
                                 hcPermLauncher.launch(vm.getHealthConnectPermissions())
@@ -353,8 +346,6 @@ private fun HybridTrackerRoot(
                 vm.signInWithGoogle(context) { showAccountModal = false }
             },
             onGoogleSignOut = { vm.signOutGoogle(context) },
-            onSaveGoogleWebClientId = { vm.saveGoogleWebClientId(it) },
-            onCopyText = { label, text, msg -> copyToClipboard(label, text, msg) },
             onSwitchUser = { id, pin -> vm.switchUserProfile(id, pin) },
             onCreateUser = { name, email, pin, col -> vm.createUserProfile(name, email, pin, col) },
             onDeleteUser = { vm.deleteUserProfile(it) },

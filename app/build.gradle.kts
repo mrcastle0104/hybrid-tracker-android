@@ -12,7 +12,8 @@ val localProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
-val googleWebClientId = (localProps.getProperty("GOOGLE_WEB_CLIENT_ID") ?: "").trim()
+val defaultGoogleWebClientId = "629024409264-gcb7l35c4nvnopjcrbdjlo4va0jbfbnd.apps.googleusercontent.com"
+val googleWebClientId = (localProps.getProperty("GOOGLE_WEB_CLIENT_ID") ?: defaultGoogleWebClientId).trim()
 
 android {
     namespace = "com.hybridtracker.app"
@@ -22,8 +23,8 @@ android {
         applicationId = "com.hybridtracker.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = 5
+        versionName = "1.0.4"
 
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
 

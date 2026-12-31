@@ -404,8 +404,6 @@ fun AccountManagerDialog(
     ui: AppUiState,
     onGoogleSignIn: () -> Unit,
     onGoogleSignOut: () -> Unit,
-    onSaveGoogleWebClientId: (String) -> Unit,
-    onCopyText: (String, String, String) -> Unit,
     onSwitchUser: (String, String) -> Boolean,
     onCreateUser: (String, String, String, String) -> Unit,
     onDeleteUser: (String) -> Unit,
@@ -420,12 +418,10 @@ fun AccountManagerDialog(
     var chosenColor by remember { mutableStateOf(avatarColors.first()) }
     var pinPromptUser by remember { mutableStateOf<UserProfile?>(null) }
     var pinAttempt by remember { mutableStateOf("") }
-    var clientIdInput by remember(ui.googleWebClientId) { mutableStateOf(ui.googleWebClientId) }
-    val ssoReady = ui.googleWebClientId.endsWith(".apps.googleusercontent.com")
 
     HybridModalContainer(title = "Athlete Accounts & Profiles", onDismiss = onDismiss) {
         Text(
-            "Sign in with Google SSO or create local athlete profiles. Each profile has its own persistent regimens, run logs, strength sets, weigh-ins, and shoes.",
+            "Sign in with Google or switch athlete profiles. Every profile keeps its own persistent training regimens, run logs, strength sets, weigh-ins, and shoes.",
             color = c.sub,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium
@@ -482,89 +478,6 @@ fun AccountManagerDialog(
                     fontWeight = FontWeight.SemiBold,
                     lineHeight = 15.sp
                 )
-            }
-        }
-
-        // Collapsible Google SSO Setup (Web Client ID + Live SHA-1)
-        SmoothAccordion(
-            initiallyExpanded = !ssoReady,
-            title = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text("Google SSO Setup", color = c.txt, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                    StatusPill(
-                        if (ssoReady) "READY" else "SETUP NEEDED",
-                        if (ssoReady) c.grn else c.amb
-                    )
-                }
-            }
-        ) {
-            Text(
-                "Register an Android OAuth client in Google Cloud / Firebase Console using the package name and SHA-1 below, then paste your Web OAuth 2.0 Client ID.",
-                color = c.sub,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(c.card)
-                    .border(1.dp, c.bdr, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("PACKAGE NAME", color = c.mut, fontSize = 9.sp, fontWeight = FontWeight.Black)
-                    Text("com.hybridtracker.app", color = c.txt, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                }
-                SmallActionChip("Copy", c.card2, c.indL, c.bdr2) {
-                    onCopyText("Package Name", "com.hybridtracker.app", "Package name copied ✓")
-                }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(c.card)
-                    .border(1.dp, c.bdr, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
-                    Text("APP SIGNING SHA-1", color = c.mut, fontSize = 9.sp, fontWeight = FontWeight.Black)
-                    Text(
-                        ui.appSigningSha1.ifBlank { "Loading..." },
-                        color = c.txt,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                SmallActionChip("Copy", c.card2, c.indL, c.bdr2) {
-                    onCopyText("App SHA-1", ui.appSigningSha1, "SHA-1 fingerprint copied ✓")
-                }
-            }
-            ModalField("Google Web OAuth Client ID") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CompactInput(
-                        value = clientIdInput,
-                        onValueChange = { clientIdInput = it },
-                        placeholder = "123456-abc.apps.googleusercontent.com",
-                        modifier = Modifier.weight(1f),
-                        minHeight = 34.dp
-                    )
-                    SmallActionChip("Save", c.ind, Color.White, c.indL) {
-                        onSaveGoogleWebClientId(clientIdInput)
-                    }
-                }
             }
         }
 

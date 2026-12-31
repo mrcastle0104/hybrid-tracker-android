@@ -24,13 +24,11 @@ A full-fledged native Android app (**Kotlin + Jetpack Compose + Material 3 + Roo
 - **JSON Backup & Restore (Android SAF):** Export/import JSON files or copy/paste JSON — 100% compatible with `power-cardio-trainer.web.app` `hybrid_tracker_v14_state` backups.
 - **Optional Firebase Cloud Sync:** Offline-first Firestore sync at `users/{uid}/hybridTracker/state` with `lastModified` Timestamp Overwrite Guard.
 
-## Google Single Sign-On (SSO) Setup
+## Google Single Sign-On (SSO)
 
-1. Open your Google Cloud Console (**APIs & Services → Credentials**) or Firebase Console (**Project Settings → Your apps → Add Android app**).
-2. Register an **Android OAuth 2.0 Client** with:
-   - **Package name:** `com.hybridtracker.app`
-   - **Debug APK SHA-1:** `6E:19:A6:8A:02:EC:81:8A:8B:2C:AF:32:DA:07:1D:73:90:12:43:F8` *(also viewable & 1-tap copyable inside the app under **Accounts → Google SSO Setup** for any build)*
-3. Copy your **Web application OAuth 2.0 Client ID** (`*.apps.googleusercontent.com`) and paste it into **Accounts → Google SSO Setup → Google Web OAuth Client ID** (or set `GOOGLE_WEB_CLIENT_ID=...` in `local.properties` when building from source).
+Google Sign-In is pre-configured out of the box — users simply tap **Continue with Google** in the profile switcher or **Settings → Athlete Profiles & Google SSO**.
+
+*(For contributors building a custom fork with their own Firebase/Google Cloud project, set `GOOGLE_WEB_CLIENT_ID=<your-web-client-id>` in `local.properties` and register package `com.hybridtracker.app` + your signing keystore's SHA-1.)*
 
 ## Building from Source
 
